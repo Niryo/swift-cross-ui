@@ -76,7 +76,7 @@ public enum LayoutSystem {
             self.init(
                 computeLayout: { proposedSize, environment in
                     node.computeLayout(
-                        with: child(),
+                        with: BodyTracking.track { child() },
                         proposedSize: proposedSize,
                         environment: environment
                     )
@@ -538,6 +538,36 @@ public enum LayoutSystem {
                 participateInStackLayoutsWhenEmpty: results
                     .contains(where: \.participateInStackLayoutsWhenEmpty),
                 preferencesOverlay: nil
+            )
+        }
+
+        // Fork change: lay every child out at the proposal first. When they
+        // all share one layout priority (the usual case) that's exactly what
+        // the priority algorithm does, and it saves a probe of every child at
+        // the zero size just to read its priority.
+        let firstResults = children.map { child in
+            child.computeLayout(proposedSize: proposedSize, environment: environment)
+        }
+        let firstPriority = firstResults.first?.preferences.layoutPriority
+        if firstResults.allSatisfy({ $0.preferences.layoutPriority == firstPriority }) {
+            cache = StackLayoutCache(
+                priorityGroups: [
+                    LayoutPriorityGroup(children: Array(children.indices)[...], priority: firstPriority ?? 0)
+                ],
+                isHidden: [false],
+                totalSpacing: 0,
+                totalReservedSpace: 0,
+                minimumLengths: [],
+                redistributeSpaceOnCommit: false
+            )
+            var size = ViewSize.zero
+            size.width = firstResults.map(\.size.width).reduce(0, { max($0, $1) })
+            size.height = firstResults.map(\.size.height).reduce(0, { max($0, $1) })
+            return ViewLayoutResult(
+                size: size,
+                childResults: firstResults,
+                participateInStackLayoutsWhenEmpty: firstResults
+                    .contains(where: \.participateInStackLayoutsWhenEmpty)
             )
         }
 

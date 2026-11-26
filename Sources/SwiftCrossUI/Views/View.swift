@@ -139,7 +139,7 @@ extension View {
         snapshots: [ViewGraphSnapshotter.NodeSnapshot]?,
         environment: EnvironmentValues
     ) -> any ViewGraphNodeChildren {
-        body.children(backend: backend, snapshots: snapshots, environment: environment)
+        BodyTracking.track { body }.children(backend: backend, snapshots: snapshots, environment: environment)
     }
 
     public func layoutableChildren<Backend: BaseAppBackend>(
@@ -201,7 +201,7 @@ extension View {
         environment: EnvironmentValues,
         backend: Backend
     ) -> ViewLayoutResult {
-        return body.computeLayout(
+        return BodyTracking.track { body }.computeLayout(
             widget,
             children: children,
             proposedSize: proposedSize,

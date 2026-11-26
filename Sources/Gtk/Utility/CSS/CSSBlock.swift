@@ -15,8 +15,16 @@ public struct CSSBlock: Equatable {
     private var keyedProperties: [String: CSSProperty] = [:]
 
     public var stringRepresentation: String {
-        ".\(cssClass){\(keyedProperties.values.map(\.stringRepresentation).joined())}"
+        ".\(cssClass){\(bodyRepresentation)}"
     }
+
+    /// The declarations alone, in a stable (key-sorted) order, so that equal
+    /// blocks produce equal text and can share one stylesheet.
+    public var bodyRepresentation: String {
+        keyedProperties.sorted { $0.key < $1.key }.map(\.value.stringRepresentation).joined()
+    }
+
+    public var isEmpty: Bool { keyedProperties.isEmpty }
 
     public init(forClass cssClass: String) {
         self.cssClass = cssClass

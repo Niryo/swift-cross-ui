@@ -28,6 +28,12 @@ public final class GtkBackend {
     var rootEnvironmentChangeHandler: (() -> Void)?
 
     var measurementCustomLabel: CustomLabel!
+    /// Scroll observers of lazy stacks, by stack widget (fork).
+    var lazyStackObservers: [ObjectIdentifier: AdjustmentObserver] = [:]
+    /// Widgets inserted but not yet positioned (fork: not animated).
+    var freshWidgets: Set<ObjectIdentifier> = []
+    /// Line-limit heights by limit + text style (fork change).
+    var lineLimitHeightCache: [String: Int] = [:]
 
     var borderedButtonPadding: SIMD2<Int>?
 
@@ -47,6 +53,32 @@ public final class GtkBackend {
             flags: SHIM_G_APPLICATION_HANDLES_OPEN
         )
         gtkApp.registerSession = true
+        MainActor.assumeIsolated { installAnimationDriver() }
+    }
+
+    /// Fork: drives SwiftCrossUI's Animator with GLib timeouts (~60 Hz) and
+    /// orders `withAnimation`'s cleanup after the updates it queued.
+    @MainActor
+    private func installAnimationDriver() {
+        Animator.afterQueuedUpdates = { [weak self] action in
+            self?.runInMainThread(action: action)
+        }
+        Animator.scheduleFrames = { step in
+            let context = FrameStepContext(step: step)
+            g_timeout_add_full(
+                Int32(G_PRIORITY_DEFAULT),
+                16,
+                { context in
+                    let box = Unmanaged<FrameStepContext>.fromOpaque(context!).takeUnretainedValue()
+                    return MainActor.assumeIsolated { box.step() } ? 1 : 0
+                },
+                Unmanaged.passRetained(context).toOpaque(),
+                { context in
+                    guard let context else { return }
+                    Unmanaged<FrameStepContext>.fromOpaque(context).release()
+                }
+            )
+        }
     }
 
     var globalCSSProvider: CSSProvider?
@@ -142,4 +174,10 @@ public final class GtkBackend {
                 Color(1, 1, 1, 0.1)
         }
     }
+}
+
+/// Fork: context for the animation frame timeout.
+final class FrameStepContext {
+    let step: @MainActor () -> Bool
+    init(step: @escaping @MainActor () -> Bool) { self.step = step }
 }

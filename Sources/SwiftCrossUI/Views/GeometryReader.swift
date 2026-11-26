@@ -60,7 +60,7 @@ public struct GeometryReader<Content: View>: TypeSafeView, View {
         backend: Backend
     ) -> ViewLayoutResult {
         let size = proposedSize.replacingUnspecifiedDimensions(by: ViewSize(10, 10))
-        let view = content(GeometryProxy(size: size))
+        let view = BodyTracking.track { content(GeometryProxy(size: size)) }
 
         let environment = environment.with(\.layoutAlignment, .leading)
 
@@ -78,11 +78,15 @@ public struct GeometryReader<Content: View>: TypeSafeView, View {
             backend.insert(contentNode.widget.into(), into: container, at: 0)
         }
 
+        // Fork: the content is a function of the size, not just of this view.
+        let previousParentVersion = LayoutContext.parentVersion
+        LayoutContext.parentVersion = LayoutContext.newVersion()
         let contentResult = contentNode.computeLayout(
             with: view,
             proposedSize: ProposedViewSize(size),
             environment: environment
         )
+        LayoutContext.parentVersion = previousParentVersion
 
         return ViewLayoutResult(
             size: size,

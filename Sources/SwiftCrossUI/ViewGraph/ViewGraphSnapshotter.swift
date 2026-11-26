@@ -100,8 +100,16 @@ public struct ViewGraphSnapshotter: ErasedViewGraphNodeTransformer {
     }
 
     public static nonisolated func name<V: View>(of viewType: V.Type) -> String {
-        String(String(describing: V.self).split(separator: "<")[0])
+        // Fork change: cached per type (formatting and splitting long generic
+        // type names was a few percent of building a board).
+        let key = ObjectIdentifier(V.self)
+        if let name = nameCache.withLock({ $0[key] }) { return name }
+        let name = String(String(describing: V.self).split(separator: "<")[0])
+        nameCache.withLock { $0[key] = name }
+        return name
     }
+
+    private static let nameCache = NameCache()
 
     /// Attempts to match a list of snapshots to a list of views. Uses assumptions about
     /// a few common types of changes which occur when using hot reloading (e.g. adding/removing
@@ -149,5 +157,16 @@ public struct ViewGraphSnapshotter: ErasedViewGraphNodeTransformer {
         }
 
         return sortedSnapshots
+    }
+}
+
+/// Fork: a small locked dictionary for ``ViewGraphSnapshotter/name(of:)``.
+final class NameCache: @unchecked Sendable {
+    private var names: [ObjectIdentifier: String] = [:]
+    private let lock = NSLock()
+    func withLock<R>(_ body: (inout [ObjectIdentifier: String]) -> R) -> R {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&names)
     }
 }

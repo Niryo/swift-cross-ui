@@ -19,6 +19,15 @@ struct EnvironmentModifier<Child: View>: View {
         )
     }
 
+    /// Fork change: no container of its own (see TupleView1): the modified
+    /// view's widget is this view's widget.
+    func asWidget<Backend: BaseAppBackend>(
+        _ children: any ViewGraphNodeChildren,
+        backend: Backend
+    ) -> Backend.Widget {
+        (children as! TupleViewChildren1<Child>).child0.widget.into()
+    }
+
     func computeLayout<Backend: BaseAppBackend>(
         _ widget: Backend.Widget,
         children: any ViewGraphNodeChildren,

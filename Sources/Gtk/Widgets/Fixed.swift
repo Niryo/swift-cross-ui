@@ -57,6 +57,13 @@ open class Fixed: Widget {
         child.parentWidget = self
     }
 
+    /// The child's current offset (fork: animation start points).
+    public func position(of child: Widget) -> SIMD2<Double> {
+        var x = 0.0, y = 0.0
+        gtk_fixed_get_child_position(castedPointer(), child.widgetPointer, &x, &y)
+        return SIMD2(x, y)
+    }
+
     public func move(_ child: Widget, x: Double, y: Double) {
         gtk_fixed_move(castedPointer(), child.widgetPointer, x, y)
     }

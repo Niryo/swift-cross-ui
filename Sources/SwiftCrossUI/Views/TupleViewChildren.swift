@@ -42,6 +42,8 @@ public class TupleViewChildren1<
     }
 
     var stackLayoutCache = StackLayoutCache.initial
+    /// Fork: whether the owning TupleView1 uses its child's widget as its own.
+    var passesThroughWidget: Bool?
 
     /// ``AnyViewGraphNode`` is used instead of ``ViewGraphNode`` because otherwise the backend leaks into views.
     public var child0: AnyViewGraphNode<Child0>

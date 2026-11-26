@@ -10,6 +10,47 @@ extension GtkBackend: BackendFeatures.TextViews {
         proposedHeight: Int?,
         environment: EnvironmentValues
     ) -> SIMD2<Int> {
+        // Fork change: text measurement is pure given the text, the widget's
+        // style (font etc., which `updateTextView` has already applied as
+        // CSS), the line limit and the proposal, so each widget remembers its
+        // recent measurements. Unchanged labels in a re-laid-out card no
+        // longer reshape their text with Pango/HarfBuzz.
+        let key = TextMeasurementKey(
+            text: text,
+            style: widget.css.bodyRepresentation,
+            lineLimit: environment.lineLimitSettings.map { "\($0.limit)/\($0.reservesSpace)" },
+            proposedWidth: proposedWidth,
+            proposedHeight: proposedHeight
+        )
+        let cache = widget.textMeasurements as? TextMeasurementCache ?? {
+            let cache = TextMeasurementCache()
+            widget.textMeasurements = cache
+            return cache
+        }()
+        if let size = cache.entries[key] {
+            return size
+        }
+        let size = uncachedSize(
+            of: text,
+            whenDisplayedIn: widget,
+            proposedWidth: proposedWidth,
+            proposedHeight: proposedHeight,
+            environment: environment
+        )
+        if cache.entries.count >= 16 {
+            cache.entries.removeAll(keepingCapacity: true)
+        }
+        cache.entries[key] = size
+        return size
+    }
+
+    func uncachedSize(
+        of text: String,
+        whenDisplayedIn widget: Widget,
+        proposedWidth: Int?,
+        proposedHeight: Int?,
+        environment: EnvironmentValues
+    ) -> SIMD2<Int> {
         let ellipsize: EllipsizeMode
         if let widget = widget as? CustomLabel {
             ellipsize = widget.ellipsize
@@ -23,7 +64,8 @@ extension GtkBackend: BackendFeatures.TextViews {
             ellipsize = .none
         }
 
-        let pango = Pango(for: widget)
+        LayoutStats.textMeasurements += 1
+        let pango = measurementPango(for: widget)
         let (width, height) = pango.getTextSize(
             text,
             ellipsize: proposedHeight == nil ? .none : ellipsize,
@@ -34,22 +76,31 @@ extension GtkBackend: BackendFeatures.TextViews {
         var imposedHeight = height
 
         if let lineLimitSettings = environment.lineLimitSettings {
-            let multilineString = [String](repeating: "a", count: lineLimitSettings.limit)
-                .joined(separator: "\n")
-            updateTextView(
-                measurementCustomLabel,
-                content: "",
-                environment: environment
-            )
-
-            let pango = Pango(for: measurementCustomLabel)
-
-            let (_, heightLimit) = pango.getTextSize(
-                multilineString,
-                ellipsize: .none,
-                proposedWidth: nil,
-                proposedHeight: nil
-            )
+            // Fork change: the height of `limit` lines only depends on the
+            // text style, so it's cached instead of restyling the measurement
+            // label (a CSS reload) on every measurement.
+            let cacheKey =
+                "\(lineLimitSettings.limit)|" + Self.cssProperties(for: environment)
+                .map(\.stringRepresentation).joined()
+            let heightLimit: Int
+            if let cached = lineLimitHeightCache[cacheKey] {
+                heightLimit = cached
+            } else {
+                let multilineString = [String](repeating: "a", count: lineLimitSettings.limit)
+                    .joined(separator: "\n")
+                updateTextView(
+                    measurementCustomLabel,
+                    content: "",
+                    environment: environment
+                )
+                heightLimit = Pango(for: measurementCustomLabel).getTextSize(
+                    multilineString,
+                    ellipsize: .none,
+                    proposedWidth: nil,
+                    proposedHeight: nil
+                ).height
+                lineLimitHeightCache[cacheKey] = heightLimit
+            }
 
             if heightLimit < imposedHeight || lineLimitSettings.reservesSpace {
                 imposedHeight = heightLimit
@@ -57,6 +108,16 @@ extension GtkBackend: BackendFeatures.TextViews {
         }
 
         return SIMD2(width, imposedHeight)
+    }
+
+    /// One reusable `Pango` per text widget (its layout is reused across
+    /// measurements; the context is the widget's own, so fonts set through
+    /// CSS apply).
+    func measurementPango(for widget: Widget) -> Pango {
+        if let pango = widget.measurementPango as? Pango { return pango }
+        let pango = Pango(for: widget)
+        widget.measurementPango = pango
+        return pango
     }
 
     public func createTextView() -> Widget {
@@ -75,6 +136,7 @@ extension GtkBackend: BackendFeatures.TextViews {
         environment: EnvironmentValues
     ) {
         let textView = textView as! CustomLabel
+        if textView.label != content { textView.layoutNeedsHeight = true }
         textView.label = content
         textView.justify =
             switch environment.multilineTextAlignment {
@@ -87,6 +149,20 @@ extension GtkBackend: BackendFeatures.TextViews {
             }
 
         textView.selectable = environment.isTextSelectionEnabled
+        let previousCSS = textView.css
         textView.css.set(properties: Self.cssProperties(for: environment), clear: true)
+        if textView.css != previousCSS { textView.layoutNeedsHeight = true }
     }
+}
+
+struct TextMeasurementKey: Hashable {
+    var text: String
+    var style: String
+    var lineLimit: String?
+    var proposedWidth: Int?
+    var proposedHeight: Int?
+}
+
+final class TextMeasurementCache {
+    var entries: [TextMeasurementKey: SIMD2<Int>] = [:]
 }

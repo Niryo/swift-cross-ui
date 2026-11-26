@@ -13,6 +13,10 @@ final class WindowReference<SceneType: WindowingScene>: ModelObserver {
     private var isFirstUpdate = true
     /// The cached window size. Nil on first run or after a window is resized.
     private var cachedWindowSize: SIMD2<Int>?
+    /// Fork: whether the scene content may differ from the last update (app
+    /// or window-environment changes); resizes alone don't change it.
+    private var contentMayHaveChanged = true
+    private var contentVersion: UInt64 = 0
     /// The environment most recently provided by this node's parent scene.
     private var parentEnvironment: EnvironmentValues
     /// The container used to center the root view in the window.
@@ -21,7 +25,7 @@ final class WindowReference<SceneType: WindowingScene>: ModelObserver {
     private var preferredColorScheme: ColorScheme?
 
     /// Used by the ``ModelObserver`` protocol to prevent duplicate view updates.
-    var currentViewModelObservationID: UUID?
+    var currentViewModelObservationID: UInt64?
 
     /// - Parameters:
     ///   - closeHandler: The action to perform when the window is closed. Should
@@ -66,6 +70,9 @@ final class WindowReference<SceneType: WindowingScene>: ModelObserver {
 
         backend.setResizeHandler(ofWindow: window) { [weak self] newSize in
             guard let self else { return }
+            // Fork change: GTK reports the size the window was just given;
+            // relaying out the whole tree for it is a full redundant pass.
+            if newSize == self.cachedWindowSize { return }
             self.update(
                 self.scene,
                 proposedWindowSize: newSize,
@@ -78,6 +85,8 @@ final class WindowReference<SceneType: WindowingScene>: ModelObserver {
 
         backend.setWindowEnvironmentChangeHandler(of: window) { [weak self] in
             guard let self else { return }
+            DataGeneration.bump()
+            self.contentMayHaveChanged = true
             self.update(
                 self.scene,
                 proposedWindowSize: backend.size(ofWindow: window),
@@ -94,6 +103,7 @@ final class WindowReference<SceneType: WindowingScene>: ModelObserver {
         backend: Backend,
         environment: EnvironmentValues
     ) {
+        contentMayHaveChanged = true
         guard let window = window as? Backend.Window else {
             fatalError("Scene updated with a backend incompatible with the window it was given")
         }
@@ -150,6 +160,14 @@ final class WindowReference<SceneType: WindowingScene>: ModelObserver {
         }
 
         parentEnvironment = environment
+
+        if contentMayHaveChanged || contentVersion == 0 {
+            contentVersion = LayoutContext.newVersion()
+        }
+        contentMayHaveChanged = false
+        let previousVersion = LayoutContext.parentVersion
+        LayoutContext.parentVersion = contentVersion
+        defer { LayoutContext.parentVersion = previousVersion }
 
         if let newScene {
             // Don't set default size even if it has changed. We only set that once

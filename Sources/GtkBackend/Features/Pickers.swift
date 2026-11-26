@@ -43,7 +43,7 @@ extension GtkBackend: BackendFeatures.Pickers {
         }
 
         // Apply the current text styles to the dropdown's labels
-        var block = CSSBlock(forClass: picker.css.cssClass + " label")
+        var block = CSSBlock(forClass: picker.uniqueCSSClass + " label")
         block.set(properties: Self.cssProperties(for: environment))
         picker.cssProvider.loadCss(from: block.stringRepresentation)
 

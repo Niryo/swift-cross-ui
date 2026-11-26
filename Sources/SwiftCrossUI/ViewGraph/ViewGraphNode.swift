@@ -1,4 +1,5 @@
 import Foundation
+import ObservationPolyfillCore
 
 /// A view graph node storing a view, its widget, and its children (likely a
 /// collection of more nodes).
@@ -6,7 +7,7 @@ import Foundation
 /// This is where updates are initiated when a view's state updates, and where state is persisted
 /// even when a view gets recomputed by its parent.
 @MainActor
-public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserver, Sendable {
+public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserver, BodyObserving, Sendable {
     /// The view's single widget for the entirety of its lifetime in the view graph.
     ///
     public var widget: Backend.Widget {
@@ -48,6 +49,26 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
     /// that get cached responses don't update this size, as this size should stay in sync
     /// with currentLayout.
     private(set) var lastProposedSize: ProposedViewSize
+    /// Fork: per-node invalidation (see ``LayoutContext``).
+    /// The inputs of this view's body (its observed data, its `@State`, or the
+    /// view value its parent passes in) may have changed since the last layout.
+    private var inputsDirty = true
+    /// A descendant changed size, so this node's cached layouts are stale even
+    /// though its own body would produce the same children.
+    private var layoutDirty = true
+    /// ``DataGeneration`` at the last layout (bumped by window-wide changes).
+    private var epoch: UInt64 = 0
+    /// Whether `currentLayout` is a final (non-probing) layout, and whether the
+    /// subtree has been committed since it was computed.
+    private var currentLayoutIsFinal = false
+    private var committedCurrentLayout = false
+    private var reusedFinalLayout = false
+    /// The version of the child views this node's body produces: renewed
+    /// whenever it's laid out with changed inputs.
+    private var outputVersion: UInt64 = 0
+    /// The parent output version this node's view last came from.
+    private var seenParentVersion: UInt64 = .max
+
     /// Whether the widget has had its first update yet.
     private var hasHadFirstUpdate = false
 
@@ -61,7 +82,7 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
     private var dynamicPropertyUpdater: DynamicPropertyUpdater<NodeView>
 
     /// Used by the ``ModelObserver`` protocol to prevent duplicate view updates.
-    var currentViewModelObservationID: UUID?
+    var currentViewModelObservationID: UInt64?
 
     /// Creates a node for a given view while also creating the nodes for its children, creating
     /// the view's widget, and starting to observe its state for changes.
@@ -94,7 +115,8 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
 
         dynamicPropertyUpdater.update(view, with: viewEnvironment, previousValue: nil)
 
-        self.children = self.observe(with: backend) {
+        currentViewModelObservationID = ObservationIDs.next()
+        self.children = BodyTracking.withCurrent(self) {
             view.children(
                 backend: backend,
                 snapshots: childSnapshots,
@@ -109,7 +131,11 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         )
         _widget = widget
 
-        let tag = String(String(describing: NodeView.self).split(separator: "<")[0])
+        let tag = ViewGraphSnapshotter.name(of: NodeView.self)
+        if LayoutStats.byTypeEnabled {
+            LayoutStats.computedByType["W:\(type(of: widget as AnyObject))", default: 0] += 1
+            LayoutStats.computedByType["N:\(tag)", default: 0] += 1
+        }
         backend.tag(widget: widget, as: tag)
 
         // Update the view and its children when state changes (children are always updated first).
@@ -131,13 +157,31 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             }
 
             let cancellable = value.didChange.observeAsUIUpdater(backend: backend) { [weak self] in
+                self?.inputsDirty = true
                 self?.bottomUpUpdate()
             }
             cancellables.append(cancellable)
         }
     }
 
+    func trackBody<Result>(_ computation: () -> Result) -> Result {
+        let observationID = currentViewModelObservationID
+        // Run the body without the caller's scope, then observe only it.
+        let previous = BodyTracking.current
+        BodyTracking.current = nil
+        defer { BodyTracking.current = previous }
+        return ObservationPolyfillCore.withObservationTracking {
+            computation()
+        } onChange: { [backend, weak self] in
+            backend.runInMainThread {
+                guard let self, self.currentViewModelObservationID == observationID else { return }
+                self.viewModelDidChange(backend: backend)
+            }
+        }
+    }
+
     func viewModelDidChange<B: BackendFeatures.Core>(backend: B) {
+        inputsDirty = true
         bottomUpUpdate()
     }
 
@@ -158,13 +202,38 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             resultCache[lastProposedSize] = newLayout
             parentEnvironment.onResize(newLayout.size)
         } else {
+            // Same size at the current proposal, but sizes at other proposals
+            // may have changed: drop the ancestors' cached probe results.
+            parentEnvironment.onResize(LayoutContext.invalidationSignal)
             _ = self.commit()
         }
     }
 
+    /// Fork: drops cached layouts for proposals other than the current one,
+    /// here and in every ancestor.
+    private func invalidateProbeResults() {
+        // Nothing but the current result cached: every cached result above
+        // that went through this node used its current (unchanged) size, so
+        // the walk can stop here.
+        if resultCache.count == 0 || (resultCache.count == 1 && resultCache[lastProposedSize] != nil) {
+            return
+        }
+        let current = resultCache[lastProposedSize]
+        resultCache.removeAll(keepingCapacity: true)
+        if let current { resultCache[lastProposedSize] = current }
+        parentEnvironment.onResize(LayoutContext.invalidationSignal)
+    }
+
     private func updateEnvironment(_ environment: EnvironmentValues) -> EnvironmentValues {
-        environment.with(\.onResize) { [weak self] _ in
+        // Fork: one closure (an environment copy each) for both the resize
+        // chain and probe-cache invalidation (`LayoutContext.invalidationSignal`).
+        environment.with(\.onResize) { [weak self] size in
             guard let self else { return }
+            if size.width.isNaN {
+                self.invalidateProbeResults()
+                return
+            }
+            self.layoutDirty = true
             self.bottomUpUpdate()
         }
     }
@@ -203,22 +272,36 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             hasHadFirstUpdate = true
         }
 
-        if proposedSize == lastProposedSize && !resultCache.isEmpty
-            && (!parentEnvironment.allowLayoutCaching || environment.allowLayoutCaching),
-           let currentLayout
-        {
-            // If the previous proposal is the same as the current one, and our
-            // cache hasn't been invalidated, then we can reuse the current layout.
-            // But only if the previous layout was computed without caching, or the
-            // current layout is being computed with caching, cause otherwise we could
-            // end up using a layout computed with caching while computing a layout
-            // without caching.
-            return currentLayout
-        } else if environment.allowLayoutCaching, let cachedResult = resultCache[proposedSize] {
-            // If this layout pass is a probing pass (not a final pass), then we
-            // can reuse any layouts that we've computed since the cache was last
-            // cleared. The cache gets cleared on commit.
+        // Fork: reuse layouts while nothing this node depends on changed. A
+        // view passed in by a parent whose own inputs were unchanged is the
+        // same view (bodies are functions of their inputs), so it doesn't
+        // dirty this node; a window-wide change (``DataGeneration``) does.
+        let parentVersion = LayoutContext.parentVersion
+        if newView != nil && parentVersion != seenParentVersion { inputsDirty = true }
+        if epoch != DataGeneration.current { inputsDirty = true }
+        if inputsDirty || layoutDirty {
+            resultCache.removeAll(keepingCapacity: true)
+        } else if !environment.allowLayoutCaching {
+            if proposedSize == lastProposedSize, currentLayoutIsFinal, let currentLayout {
+                LayoutStats.cacheHits += 1
+                // The subtree is already committed with this layout: skip it.
+                reusedFinalLayout = committedCurrentLayout
+                return currentLayout
+            }
+        } else if let cachedResult = resultCache[proposedSize] {
+            LayoutStats.cacheHits += 1
             return cachedResult
+        }
+        reusedFinalLayout = false
+        if inputsDirty || outputVersion == 0 { outputVersion = ObservationIDs.next() }
+        seenParentVersion = parentVersion
+
+        LayoutStats.computed += 1
+        if LayoutStats.byTypeEnabled {
+            LayoutStats.computedByType[String(String(describing: NodeView.self).prefix(40)), default: 0] += 1
+            if NodeView.self == LayoutStats.traceType {
+                LayoutStats.computedByType["P[\(proposedSize.width.map { "\($0)" } ?? "nil")x\(proposedSize.height.map { "\($0)" } ?? "nil")|cache=\(environment.allowLayoutCaching)]", default: 0] += 1
+            }
         }
 
         parentEnvironment = environment
@@ -236,7 +319,11 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
 
         dynamicPropertyUpdater.update(view, with: viewEnvironment, previousValue: previousView)
 
-        let result = self.observe(with: backend) {
+        // Fork change: only reads made while evaluating this node's body are
+        // observed (see BodyTracking); a new ID retires earlier observations.
+        currentViewModelObservationID = ObservationIDs.next()
+        LayoutContext.parentVersion = outputVersion
+        let result = BodyTracking.withCurrent(self) {
             view.computeLayout(
                 widget,
                 children: children,
@@ -245,6 +332,7 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
                 backend: backend
             )
         }
+        LayoutContext.parentVersion = parentVersion
 
         // We assume that the view's sizing behaviour won't change between consecutive
         // layout computations and the following commit, because groups of updates
@@ -253,6 +341,11 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         resultCache[proposedSize] = result
 
         currentLayout = result
+        currentLayoutIsFinal = !environment.allowLayoutCaching
+        committedCurrentLayout = false
+        inputsDirty = false
+        layoutDirty = false
+        epoch = DataGeneration.current
         return result
     }
 
@@ -267,6 +360,12 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             logger.warning("layout committed before being computed, ignoring")
             return .leafView(size: .zero)
         }
+
+        if reusedFinalLayout {
+            reusedFinalLayout = false
+            return currentLayout
+        }
+        LayoutStats.commits += 1
 
         if !currentLayout.isNeverFocusable {
             BackendHelpers.applyFocusRelatedProperties(
@@ -300,7 +399,9 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             environment: parentEnvironment,
             backend: backend
         )
-        resultCache = [:]
+        // Fork: cached results stay valid while the node is clean (they're
+        // dropped when it gets dirty), so they survive the commit.
+        committedCurrentLayout = currentLayoutIsFinal
 
         backend.showUpdate(of: widget)
 

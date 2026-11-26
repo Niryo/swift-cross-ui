@@ -15,6 +15,16 @@ extension GtkBackend: BackendFeatures.GenericContainers {
     public func insert(_ child: Widget, into container: Widget, at index: Int) {
         let container = container as! Fixed
         container.put(child, index: index, x: 0, y: 0)
+        // Fork: a view inserted by an animated update fades in, and its first
+        // size/position aren't animated (it has no previous geometry).
+        freshWidgets.insert(ObjectIdentifier(child))
+        // Only the root of an inserted subtree fades (nested fades multiply).
+        if let animation = Animator.active, !freshWidgets.contains(ObjectIdentifier(container)) {
+            child.opacity = 0
+            Animator.animate(child, .opacity, from: SIMD2(0, 0), to: SIMD2(1, 1), animation: animation) { value in
+                child.opacity = min(max(value.x, 0), 1)
+            }
+        }
     }
 
     public func swap(childAt firstIndex: Int, withChildAt secondIndex: Int, in container: Widget) {
@@ -29,7 +39,23 @@ extension GtkBackend: BackendFeatures.GenericContainers {
 
     public func setPosition(ofChildAt index: Int, in container: Widget, to position: SIMD2<Int>) {
         let container = container as! Fixed
-        container.move(container.children[index], x: Double(position.x), y: Double(position.y))
+        let child = container.children[index]
+        let target = SIMD2<Double>(position)
+        // Fork: animated position changes (see SwiftCrossUI's Animator).
+        if freshWidgets.remove(ObjectIdentifier(child)) == nil, let animation = Animator.active {
+            let from = container.position(of: child)
+            if from != target || Animator.target(of: child, .position) != nil {
+                Animator.animate(child, .position, from: from, to: target, animation: animation) { value in
+                    container.move(child, x: value.x.rounded(), y: value.y.rounded())
+                }
+                return
+            }
+        }
+        if let animating = Animator.target(of: child, .position) {
+            if animating == target { return }
+            Animator.cancel(child, .position)
+        }
+        container.move(child, x: Double(position.x), y: Double(position.y))
     }
 
     public func remove(childAt index: Int, from container: Widget) {

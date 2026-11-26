@@ -235,12 +235,17 @@ extension App {
                 throw SwiftBundlerMetadataError.noExecutableURL
             }
 
-            guard let data = try? Data(contentsOf: executable) else {
+            // Fork change: map the executable instead of reading it, and check
+            // the magic bytes by index (`suffix(8) == Array` resolved to the
+            // generic Sequence.suffix, which iterated the whole binary).
+            guard let data = try? Data(contentsOf: executable, options: .alwaysMapped) else {
                 throw SwiftBundlerMetadataError.failedToReadExecutable
             }
 
             // Check if executable has Swift Bundler metadata magic bytes.
-            guard data.suffix(8) == Array("SBUNMETA".utf8) else { return nil }
+            guard data.count >= 16,
+                data[(data.endIndex - 8)...].elementsEqual("SBUNMETA".utf8)
+            else { return nil }
 
             let lengthStart = data.count - 16
             let jsonLength = parseBigEndianUInt64(startingAt: lengthStart, in: data)

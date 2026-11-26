@@ -63,18 +63,36 @@ public struct ScrollView<Content: View>: TypeSafeView, View {
             !axes.contains(axis) || proposedSize[component: axis] == nil
         })
 
+        // Fork change: the window's minimum-size probe proposes zero to the
+        // whole tree. A scroll view can shrink to nothing along its scroll
+        // axes, so answer that probe without laying out the content (for a
+        // board that's a full layout of every card at width 0). Trade-off: a
+        // scroll view no longer imposes its content's minimum width on the
+        // window.
+        if environment.allowLayoutCaching && proposedSize == .zero {
+            return ViewLayoutResult(
+                size: .zero,
+                childResults: [],
+                participateInStackLayoutsWhenEmpty: true
+            )
+        }
+
         // Probe how big the child would like to be
         var childProposal = proposedSize
         for axis in Axis.allCases where axes.contains(axis) {
             childProposal[component: axis] = nil
         }
 
+        // Fork change: with overlay scroll bars (zero width, as on GTK) the
+        // final proposal always equals the probe, so lay the content out once
+        // instead of a caching probe followed by a full second pass.
+        let scrollBarsTakeNoSpace = backend.scrollBarWidth == 0
         let childResult = children.child.computeLayout(
             with: body,
             proposedSize: childProposal,
             environment: environment.with(
                 \.allowLayoutCaching,
-                !willEarlyExit || environment.allowLayoutCaching
+                (!willEarlyExit && !scrollBarsTakeNoSpace) || environment.allowLayoutCaching
             )
         )
 
@@ -119,11 +137,14 @@ public struct ScrollView<Content: View>: TypeSafeView, View {
         }
 
         // Propose a final size to the child view.
-        let finalChildResult = children.child.computeLayout(
-            with: nil,
-            proposedSize: finalContentSizeProposal,
-            environment: environment
-        )
+        let finalChildResult =
+            scrollBarsTakeNoSpace && finalContentSizeProposal == childProposal
+            ? childResult
+            : children.child.computeLayout(
+                with: nil,
+                proposedSize: finalContentSizeProposal,
+                environment: environment
+            )
 
         // Compute the outer size.
         var outerSize = finalChildResult.size

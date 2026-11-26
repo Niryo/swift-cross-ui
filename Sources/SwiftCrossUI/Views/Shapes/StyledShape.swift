@@ -98,12 +98,30 @@ extension StyledShape {
             environment: environment
         )
 
+        let resolvedStroke = (strokeColor ?? .clear).resolve(in: environment)
+        let resolvedFill = (fillColor ?? .clear).resolve(in: environment)
+        if Animator.active != nil {
+            // Fork: while the widget's size animates, redraw the shape at
+            // each interpolated size (a rounded rectangle keeps its radius).
+            let strokeStyle = self.strokeStyle
+            Animator.sizeObservers[ObjectIdentifier(widget as AnyObject)] = { size in
+                let bounds = Path.Rect(x: 0, y: 0, width: size.x, height: size.y)
+                backend.updatePath(
+                    backendPath, self.path(in: bounds), bounds: bounds, pointsChanged: true,
+                    environment: environment
+                )
+                backend.renderPath(
+                    backendPath, container: widget, strokeColor: resolvedStroke,
+                    fillColor: resolvedFill, overrideStrokeStyle: strokeStyle
+                )
+            }
+        }
         backend.setSize(of: widget, to: layout.size.vector)
         backend.renderPath(
             backendPath,
             container: widget,
-            strokeColor: (strokeColor ?? .clear).resolve(in: environment),
-            fillColor: (fillColor ?? .clear).resolve(in: environment),
+            strokeColor: resolvedStroke,
+            fillColor: resolvedFill,
             overrideStrokeStyle: strokeStyle
         )
     }

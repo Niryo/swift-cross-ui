@@ -32,7 +32,13 @@ open class Widget: GObject {
     func didMoveFromParent() {}
 
     /// The CSS rules applied directly to this widget.
-    public lazy var css: CSSBlock = CSSBlock(forClass: customCSSClass) {
+    ///
+    /// Fork change: widgets no longer get a display-wide `GtkCssProvider`
+    /// each. Every provider on a display is consulted for every style lookup,
+    /// so N widgets with N providers made styling O(N²) (500 cards ≈ 10,000
+    /// providers). Widgets with the same rules now share one class and one
+    /// refcounted provider (``SharedWidgetStyles``).
+    public var css: CSSBlock = CSSBlock(forClass: "") {
         didSet {
             guard oldValue != css else { return }
             reloadCSS()
@@ -40,7 +46,7 @@ open class Widget: GObject {
     }
 
     /// The focus related CSS rules applied directly to this widget.
-    public lazy var focusCSS: CSSBlock = CSSBlock(forClass: "\(customCSSClass):focus") {
+    public var focusCSS: CSSBlock = CSSBlock(forClass: "") {
         didSet {
             guard oldValue != focusCSS else { return }
             reloadCSS()
@@ -48,26 +54,42 @@ open class Widget: GObject {
     }
 
     /// The focus related CSS rules applied directly to this widget.
-    public lazy var focusWithinCSS: CSSBlock =
-        CSSBlock(forClass: "\(customCSSClass):focus-within")
-    {
+    public var focusWithinCSS: CSSBlock = CSSBlock(forClass: "") {
         didSet {
             guard oldValue != focusWithinCSS else { return }
             reloadCSS()
         }
     }
 
+    /// Backend-owned measurement helper (a reusable Pango layout).
+    public var measurementPango: AnyObject?
+    /// Backend-owned cache of recent text measurements.
+    public var textMeasurements: AnyObject?
+
+    /// The shared style class currently applied, if any.
+    private var sharedStyle: SharedWidgetStyles.Style?
+
     private func reloadCSS() {
-        cssProvider.loadCss(from: """
-                \(focusWithinCSS.stringRepresentation)
-                \(focusCSS.stringRepresentation)
-                \(css.stringRepresentation)
-            """)
+        let key = SharedWidgetStyles.Key(
+            plain: css.bodyRepresentation,
+            focus: focusCSS.bodyRepresentation,
+            focusWithin: focusWithinCSS.bodyRepresentation
+        )
+        guard key != sharedStyle?.key else { return }
+        let previous = sharedStyle
+        sharedStyle = key.isEmpty ? nil : SharedWidgetStyles.acquire(key)
+        if let sharedStyle {
+            gtk_widget_add_css_class(widgetPointer, sharedStyle.className)
+        }
+        if let previous {
+            gtk_widget_remove_css_class(widgetPointer, previous.className)
+            SharedWidgetStyles.release(previous)
+        }
     }
 
-    /// A unique CSS class for this widget. The class is lazily added to the
-    /// widget when this property is first accessed.
-    private lazy var customCSSClass: String = {
+    /// A unique CSS class for this widget, for the few backend widgets that
+    /// still need per-widget selectors (e.g. descendant rules). Added lazily.
+    public lazy var uniqueCSSClass: String = {
         let className = ObjectIdentifier(self).debugDescription
             .replacingOccurrences(of: "ObjectIdentifier(0x", with: "class_")
             .replacingOccurrences(of: ")", with: "")
@@ -75,9 +97,20 @@ open class Widget: GObject {
         return className
     }()
 
+    func releaseSharedStyle() {
+        if let sharedStyle {
+            SharedWidgetStyles.release(sharedStyle)
+            self.sharedStyle = nil
+        }
+    }
+
     /// A CSS provider specifically for this widget. Will get removed when
-    /// it deinits.
+    /// it deinits. (Only a few backend widgets still use it directly.)
     public lazy var cssProvider = CSSProvider()
+
+    deinit {
+        releaseSharedStyle()
+    }
 
     public func show() {
         gtk_widget_set_visible(widgetPointer, true.toGBoolean())

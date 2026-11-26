@@ -19,7 +19,7 @@ import ObservationPolyfillCore
 @MainActor
 protocol ModelObserver: AnyObject, Sendable {
     /// Used by the ``ModelObserver`` protocol to prevent duplicate view updates.
-    var currentViewModelObservationID: UUID? { get set }
+    var currentViewModelObservationID: UInt64? { get set }
 
     /// This method is called at most once after a call to `observe()` if an object conforming to
     /// `Observable` used in the `computation` closure of the last call to ``observe(with:_:)``
@@ -52,7 +52,9 @@ extension ModelObserver {
         with backend: Backend,
         _ computation: () -> Result
     ) -> Result {
-        let observationTrackingID = UUID()
+        // Fork change: a counter instead of UUID() (which costs a getrandom
+        // syscall per observed layout).
+        let observationTrackingID = ObservationIDs.next()
         self.currentViewModelObservationID = observationTrackingID
         return ObservationPolyfillCore.withObservationTracking {
             computation()
@@ -65,4 +67,79 @@ extension ModelObserver {
             }
         }
     }
+}
+
+/// Fork change: cheap, unique observation IDs.
+@MainActor
+enum ObservationIDs {
+    private static var last: UInt64 = 0
+    static func next() -> UInt64 {
+        last &+= 1
+        return last
+    }
+}
+
+/// Fork change: body-scoped observation.
+///
+/// Upstream wraps each node's whole `computeLayout` (which lays out the entire
+/// subtree) in `withObservationTracking`. Swift merges nested access lists
+/// into the enclosing one, so every ancestor up to the window root observed
+/// every property any descendant read, and a change in one card re-laid out
+/// the whole board. Now a node only tracks reads made while evaluating its
+/// own `body` (and closures evaluated on its behalf, like `ForEach` content),
+/// as SwiftUI does; descendants track their own reads and propagate size
+/// changes upwards through `onResize`.
+@MainActor
+protocol BodyObserving: AnyObject {
+    func trackBody<Result>(_ computation: () -> Result) -> Result
+}
+
+@MainActor
+public enum BodyTracking {
+    static var current: (any BodyObserving)?
+
+    /// Evaluates `computation` (a `body` or a content closure), recording its
+    /// observable reads against the node currently being laid out.
+    public static func track<Result>(_ computation: () -> Result) -> Result {
+        guard let current else { return computation() }
+        return current.trackBody(computation)
+    }
+
+    static func withCurrent<Result>(_ observer: any BodyObserving, _ work: () -> Result) -> Result {
+        let previous = current
+        current = observer
+        defer { current = previous }
+        return work()
+    }
+}
+
+/// Fork change: bumped by window-wide changes (the window environment), which
+/// invalidate every node's cached layout.
+@MainActor
+public enum DataGeneration {
+    public private(set) static var current: UInt64 = 1
+    public static func bump() { current &+= 1 }
+}
+
+/// Fork change: per-node layout invalidation.
+///
+/// A node is re-laid out only when its body's inputs changed (an observed
+/// property or `@State`, or a new view from a parent whose own inputs
+/// changed) or a descendant changed size. A parent re-laid out only because a
+/// child resized produces the same child views, so its other children reuse
+/// their layouts (and cached probe results) and skip their commits. This is
+/// what SwiftUI gets from comparing views; SwiftCrossUI's closure-holding
+/// modifiers can't be compared, so the fork tracks where changes come from.
+@MainActor
+public enum LayoutContext {
+    /// While a node lays out its children: the version of the views it
+    /// passes down. A child that already saw this version gets an equal view.
+    public static var parentVersion: UInt64 = 0
+
+    /// Passed to `onResize` by a descendant that re-laid out without changing
+    /// size at its current proposal: ancestors drop cached probe results.
+    public static let invalidationSignal = ViewSize(.nan, .nan)
+
+    /// A fresh version: the views passed down may all be different.
+    public static func newVersion() -> UInt64 { ObservationIDs.next() }
 }

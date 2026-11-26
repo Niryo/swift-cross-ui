@@ -5,7 +5,16 @@ import Gtk
 /// `Label`s only display a single line of text when ellipsizing is enabled
 /// because they don't pass their size request to their underlying Pango layout.
 class CustomLabel: Label {
+    /// Fork: set when the label's layout may have been recreated (new text or
+    /// style), so the height below has to be applied again.
+    var layoutNeedsHeight = true
+
     override func setSizeRequest(width: Int, height: Int) {
+        // Fork change: committing an unchanged label used to fetch (and so
+        // build) its Pango layout every time.
+        let current = getSizeRequest()
+        if !layoutNeedsHeight && current.width == width && current.height == height { return }
+        layoutNeedsHeight = false
         super.setSizeRequest(width: width, height: height)
 
         // Override the label's layout height. We do this so that the label grows

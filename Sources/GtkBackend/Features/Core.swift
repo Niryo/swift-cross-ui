@@ -78,7 +78,11 @@ extension GtkBackend: BackendFeatures.Core {
                 return 0
             },
             Unmanaged<ThreadActionContext>.passRetained(action).toOpaque(),
-            { _ in }
+            // Fork: release the context (it leaked once per call before).
+            { context in
+                guard let context else { return }
+                Unmanaged<ThreadActionContext>.fromOpaque(context).release()
+            }
         )
     }
 
@@ -106,7 +110,11 @@ extension GtkBackend: BackendFeatures.Core {
                 return 0
             },
             Unmanaged<ThreadActionContext>.passRetained(action).toOpaque(),
-            { _ in }
+            // Fork: release the context (it leaked once per call before).
+            { context in
+                guard let context else { return }
+                Unmanaged<ThreadActionContext>.fromOpaque(context).release()
+            }
         )
     }
 
