@@ -161,7 +161,7 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             }
 
             let cancellable = value.didChange.observeAsUIUpdater(backend: backend) { [weak self] in
-                LayoutStats.recordInvalidation(NodeView.self, cause: "state")
+                LayoutStats.recordInvalidation(NodeView.self, cause: "state \(name)")
                 self?.inputsDirty = true
                 self?.bottomUpUpdate()
             }
