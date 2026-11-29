@@ -78,9 +78,15 @@ public struct GeometryReader<Content: View>: TypeSafeView, View {
             backend.insert(contentNode.widget.into(), into: container, at: 0)
         }
 
-        // Fork: the content is a function of the size, not just of this view.
+        // Fork: the content is a function of the size, not just of this view, so a new size
+        // gives it a new version; the same size keeps it, so its cached layouts stay valid.
         let previousParentVersion = LayoutContext.parentVersion
-        LayoutContext.parentVersion = LayoutContext.newVersion()
+        if children.lastSize != size || children.lastParentVersion != previousParentVersion {
+            children.lastSize = size
+            children.lastParentVersion = previousParentVersion
+            children.contentVersion = LayoutContext.newVersion()
+        }
+        LayoutContext.parentVersion = children.contentVersion
         let contentResult = contentNode.computeLayout(
             with: view,
             proposedSize: ProposedViewSize(size),
@@ -111,6 +117,9 @@ public struct GeometryReader<Content: View>: TypeSafeView, View {
 
 class GeometryReaderChildren<Content: View>: ViewGraphNodeChildren {
     var node: AnyViewGraphNode<Content>?
+    var lastSize: ViewSize?
+    var lastParentVersion: UInt64?
+    var contentVersion: UInt64 = 0
 
     var widgets: [AnyWidget] {
         [node?.widget].compactMap { $0 }

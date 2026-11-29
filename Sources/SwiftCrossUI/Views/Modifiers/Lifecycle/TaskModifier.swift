@@ -44,7 +44,9 @@ extension View {
 }
 
 struct TaskModifier<Id: Equatable, Content: View> {
-    @State var task: Task<(), any Error>? = nil
+    // Fork: the running task is kept in a reference cell, not observed state, so starting it
+    // doesn't lay the view out again.
+    @State var storage = TaskModifierStorage()
 
     var id: Id
     var content: Content
@@ -55,12 +57,16 @@ struct TaskModifier<Id: Equatable, Content: View> {
 extension TaskModifier: View {
     var body: some View {
         content.onChange(of: id, initial: true) {
-            task?.cancel()
-            task = Task(priority: priority) {
+            storage.task?.cancel()
+            storage.task = Task(priority: priority) {
                 await action()
             }
         }.onDisappear {
-            task?.cancel()
+            storage.task?.cancel()
         }
     }
+}
+
+final class TaskModifierStorage: @unchecked Sendable {
+    var task: Task<(), any Error>?
 }

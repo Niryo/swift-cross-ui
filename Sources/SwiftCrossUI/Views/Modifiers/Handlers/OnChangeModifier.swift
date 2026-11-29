@@ -22,7 +22,9 @@ extension View {
 struct OnChangeModifier<Value: Equatable, Content: View>: View {
     // TODO: This probably doesn't have to trigger view updates. We're only
     //   really using @State here to persist the data.
-    @State var previousValue: Value?
+    // Fork: kept in a reference cell, not observed state, so remembering the value doesn't lay
+    // the view out again.
+    @State var storage = OnChangeModifierStorage<Value>()
 
     var body: TupleView1<Content>
 
@@ -38,14 +40,14 @@ struct OnChangeModifier<Value: Equatable, Content: View>: View {
         environment: EnvironmentValues,
         backend: Backend
     ) -> ViewLayoutResult {
-        if let previousValue, value != previousValue {
+        if let previousValue = storage.value, value != previousValue {
             action()
-        } else if initial, previousValue == nil {
+        } else if initial, storage.value == nil {
             action()
         }
 
-        if previousValue != value {
-            previousValue = value
+        if storage.value != value {
+            storage.value = value
         }
 
         return defaultComputeLayout(
@@ -56,4 +58,8 @@ struct OnChangeModifier<Value: Equatable, Content: View>: View {
             backend: backend
         )
     }
+}
+
+final class OnChangeModifierStorage<Value>: @unchecked Sendable {
+    var value: Value?
 }
