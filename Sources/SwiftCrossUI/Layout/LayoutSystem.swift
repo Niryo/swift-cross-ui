@@ -464,11 +464,17 @@ public enum LayoutSystem {
 
                 reservedSpace -= cache.minimumLengths[index]
 
+                // Fork change: offer an equal share of the space left, as SwiftUI does, held back
+                // only as far as the later children's minimum lengths need. Dividing the space
+                // after taking out the later children's minimums gave the first of two spacers
+                // less than the second, so `Spacer(minLength: 30)` and `Spacer(minLength: 94)`
+                // around a row split its spare width 335/305 instead of evenly.
+                let remainingLength = proposedLength - spaceUsedAlongStackAxis
                 var proposedChildSize = ProposedViewSize.unspecified
                 proposedChildSize[component: orientation] = max(
-                    proposedLength - spaceUsedAlongStackAxis - reservedSpace,
+                    min(remainingLength / Double(childrenRemaining), remainingLength - reservedSpace),
                     0
-                ) / Double(childrenRemaining)
+                )
                 proposedChildSize[component: perpendicularOrientation] = proposedPerpendicular
 
                 let childResult = child.computeLayout(
