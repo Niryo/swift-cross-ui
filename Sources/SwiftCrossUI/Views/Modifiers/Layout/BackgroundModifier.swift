@@ -73,10 +73,9 @@ struct BackgroundModifier<Background: View, Foreground: View>: TypeSafeView {
         )
         let backgroundSize = backgroundResult.size
 
-        let frameSize = ViewSize(
-            max(backgroundSize.width, foregroundSize.width),
-            max(backgroundSize.height, foregroundSize.height)
-        )
+        // As in SwiftUI, the background never changes the foreground's size.
+        _ = backgroundSize
+        let frameSize = foregroundSize
 
         // TODO: Investigate the ordering of SwiftUI's preference merging for
         //   the background modifier.

@@ -270,7 +270,9 @@ public enum LayoutSystem {
                 proposedSize: maximumProposedSize,
                 environment: environment.with(\.allowLayoutCaching, true)
             )
-            isHidden[i] = !minimumResult.participatesInStackLayouts
+            // A view that measures zero at the minimum proposal but grows when offered space
+            // (a geometry reader, a flexible frame around one) still takes part, as in SwiftUI.
+            isHidden[i] = !minimumResult.participatesInStackLayouts && !maximumResult.participatesInStackLayouts
             priorities[i] = minimumResult.preferences.layoutPriority
             let maximum = maximumResult.size[component: orientation]
             let minimum = minimumResult.size[component: orientation]

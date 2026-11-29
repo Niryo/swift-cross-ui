@@ -69,13 +69,10 @@ struct OverlayModifier<Content: View, Overlay: View>: TypeSafeView {
         )
         let overlaySize = overlayResult.size
 
-        let size = ViewSize(
-            max(contentSize.width, overlaySize.width),
-            max(contentSize.height, overlaySize.height)
-        )
-
+        // As in SwiftUI, the overlay never changes the content's size.
+        _ = overlaySize
         return ViewLayoutResult(
-            size: size,
+            size: contentSize,
             childResults: [contentResult, overlayResult]
         )
     }

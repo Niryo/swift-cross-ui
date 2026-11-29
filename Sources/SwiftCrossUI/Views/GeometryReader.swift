@@ -88,9 +88,11 @@ public struct GeometryReader<Content: View>: TypeSafeView, View {
         )
         LayoutContext.parentVersion = previousParentVersion
 
+        // A geometry reader always takes part in its stack's layout, even offered no space.
         return ViewLayoutResult(
             size: size,
-            childResults: [contentResult]
+            childResults: [contentResult],
+            participateInStackLayoutsWhenEmpty: true
         )
     }
 
