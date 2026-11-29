@@ -24,6 +24,10 @@ typedef struct _GtkCustomRootWidget {
     gboolean has_been_allocated;
 
     void *resize_callback_data;
+    // Fork: the size the deferred resize callback reports, and its pending idle source.
+    gint pending_width;
+    gint pending_height;
+    guint resize_source;
     void (*resize_callback)(void*, CustomWidgetSize);
 
     GtkWidget *child;

@@ -61,8 +61,10 @@ extension GtkBackend: BackendFeatures.Core {
 
     public func runInMainThread(action: @escaping @MainActor () -> Void) {
         let action = ThreadActionContext(action: action)
+        // Fork: below GTK's layout and redraw (GDK_PRIORITY_REDRAW), so a steady stream of
+        // updates can't starve the frame clock and leave the window showing a stale frame.
         g_idle_add_full(
-            0,
+            G_PRIORITY_DEFAULT_IDLE,
             { context in
                 guard let context else {
                     fatalError("Gtk action callback called without context")

@@ -25,6 +25,14 @@ void gtk_custom_root_widget_measure(
     int *natural_baseline
 ) {
     GtkCustomRootWidget *root_widget = GTK_CUSTOM_ROOT_WIDGET(widget);
+    // Fork: measure the child too, though its size doesn't decide the root's. GTK expects every
+    // widget it allocates to have been measured since its last resize; an unmeasured child stays
+    // marked as needing a resize, which stops later resizes from below reaching the window, and
+    // views inserted by an update are then never allocated.
+    if (root_widget->child) {
+        int child_minimum = 0, child_natural = 0;
+        gtk_widget_measure(root_widget->child, orientation, -1, &child_minimum, &child_natural, NULL, NULL);
+    }
     switch (orientation) {
         case GTK_ORIENTATION_HORIZONTAL:
             *minimum = root_widget->minimum_width;
@@ -37,6 +45,16 @@ void gtk_custom_root_widget_measure(
     }
 }
 
+static gboolean gtk_custom_root_widget_dispatch_resize(gpointer data) {
+    GtkCustomRootWidget *root_widget = GTK_CUSTOM_ROOT_WIDGET(data);
+    root_widget->resize_source = 0;
+    if (root_widget->resize_callback != NULL) {
+        CustomWidgetSize size = { .width = root_widget->pending_width, .height = root_widget->pending_height };
+        root_widget->resize_callback(root_widget->resize_callback_data, size);
+    }
+    return G_SOURCE_REMOVE;
+}
+
 void gtk_custom_root_widget_allocate(
     GtkWidget *widget,
     int width,
@@ -44,6 +62,9 @@ void gtk_custom_root_widget_allocate(
     int baseline
 ) {
     GtkCustomRootWidget *root_widget = GTK_CUSTOM_ROOT_WIDGET(widget);
+    int child_minimum = 0, child_natural = 0;
+    gtk_widget_measure(root_widget->child, GTK_ORIENTATION_HORIZONTAL, -1, &child_minimum, &child_natural, NULL, NULL);
+    gtk_widget_measure(root_widget->child, GTK_ORIENTATION_VERTICAL, width, &child_minimum, &child_natural, NULL, NULL);
     gtk_widget_allocate(root_widget->child, width, height, 0, NULL);
 
     root_widget->has_been_allocated = true;
@@ -55,9 +76,13 @@ void gtk_custom_root_widget_allocate(
     root_widget->allocated_width = width;
     root_widget->allocated_height = height;
 
-    if (root_widget->resize_callback != NULL) {
-        CustomWidgetSize size = { .width = width, .height = height };
-        root_widget->resize_callback(root_widget->resize_callback_data, size);
+    // Fork: the callback updates the widget tree, which must not change during size allocation
+    // (GTK never allocates a child inserted part way through it), so it runs once allocation ends.
+    root_widget->pending_width = width;
+    root_widget->pending_height = height;
+    if (root_widget->resize_callback != NULL && root_widget->resize_source == 0) {
+        root_widget->resize_source = g_idle_add_full(G_PRIORITY_HIGH_IDLE, gtk_custom_root_widget_dispatch_resize,
+                                                     g_object_ref(root_widget), g_object_unref);
     }
 }
 
@@ -71,6 +96,9 @@ GtkWidget *gtk_custom_root_widget_new(void) {
     widget->allocated_width = 0;
     widget->allocated_height = 0;
     widget->has_been_allocated = false;
+    widget->pending_width = 0;
+    widget->pending_height = 0;
+    widget->resize_source = 0;
 
     return GTK_WIDGET(widget);
 }

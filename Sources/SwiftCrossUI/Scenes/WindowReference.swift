@@ -184,8 +184,13 @@ final class WindowReference<SceneType: WindowingScene>: ModelObserver {
                 window: window,
                 rootEnvironment: environment.with(\.window, window)
             )
-            .with(\.onResize) { [weak self] _ in
+            .with(\.onResize) { [weak self] size in
                 guard let self else { return }
+                // Fork: a NaN size only tells ancestors to drop cached probe results (see
+                // `LayoutContext.invalidationSignal`); the content's size is unchanged, so the
+                // window has nothing to lay out. Treating it as a resize laid out the whole
+                // window after every same-size update below it.
+                if size.width.isNaN { return }
                 self.cachedWindowSize = nil
                 // TODO: Figure out whether this would still work if we didn't recompute the
                 //   scene's body. I have a vague feeling that it wouldn't work in all cases?
