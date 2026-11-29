@@ -88,12 +88,11 @@ extension GtkBackend: BackendFeatures.TextViews {
             } else {
                 let multilineString = [String](repeating: "a", count: lineLimitSettings.limit)
                     .joined(separator: "\n")
-                updateTextView(
-                    measurementCustomLabel,
-                    content: "",
-                    environment: environment
-                )
-                heightLimit = Pango(for: measurementCustomLabel).getTextSize(
+                // Fork change: measured with the text widget's own Pango, whose font is the
+                // widget's CSS. The shared measurement label didn't take its new CSS before
+                // measuring, so the cached limit could come from another style's font (a
+                // 13 pt semibold line limited to an 11 pt line's height).
+                heightLimit = pango.getTextSize(
                     multilineString,
                     ellipsize: .none,
                     proposedWidth: nil,
