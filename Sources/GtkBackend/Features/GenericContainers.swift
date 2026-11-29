@@ -1,10 +1,13 @@
 import CGtk
 import Gtk
+import GtkCHelpers
 @_spi(Backends) import SwiftCrossUI
 
 extension GtkBackend: BackendFeatures.GenericContainers {
     public func createContainer() -> Widget {
-        return Fixed()
+        // Fork: never the target of a click itself, so a container over other views passes
+        // clicks through to them.
+        return Fixed(fixed: gtk_passthrough_fixed_new())
     }
 
     public func removeAllChildren(of container: Widget) {

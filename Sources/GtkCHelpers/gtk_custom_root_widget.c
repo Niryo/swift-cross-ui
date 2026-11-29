@@ -145,3 +145,22 @@ void gtk_custom_root_widget_set_resize_callback(
     self->resize_callback = callback;
     self->resize_callback_data = data;
 }
+
+typedef struct { GtkFixed parent_instance; } GtkPassthroughFixed;
+typedef struct { GtkFixedClass parent_class; } GtkPassthroughFixedClass;
+
+G_DEFINE_TYPE(GtkPassthroughFixed, gtk_passthrough_fixed, GTK_TYPE_FIXED)
+
+static gboolean gtk_passthrough_fixed_contains(GtkWidget *widget, double x, double y) {
+    return FALSE;
+}
+
+static void gtk_passthrough_fixed_init(GtkPassthroughFixed *self) {}
+
+static void gtk_passthrough_fixed_class_init(GtkPassthroughFixedClass *klass) {
+    GTK_WIDGET_CLASS(klass)->contains = gtk_passthrough_fixed_contains;
+}
+
+GtkWidget *gtk_passthrough_fixed_new(void) {
+    return g_object_new(gtk_passthrough_fixed_get_type(), NULL);
+}

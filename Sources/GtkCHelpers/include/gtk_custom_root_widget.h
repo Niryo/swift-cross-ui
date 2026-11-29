@@ -85,3 +85,8 @@ void gtk_custom_root_widget_set_resize_callback(
 #endif /* __cplusplus */
 
 #endif /* __ROOT_WIDGET_H__ */
+
+/// Fork: a GtkFixed that is never itself the target of a pointer event, only its children are,
+/// so a layout container drawn over other views (an empty stack in a ZStack) lets clicks through
+/// to them, as SwiftUI's containers do.
+GtkWidget *gtk_passthrough_fixed_new(void);

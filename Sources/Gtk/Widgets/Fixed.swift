@@ -45,6 +45,11 @@ open class Fixed: Widget {
         super.init(gtk_fixed_new())
     }
 
+    /// Wraps a `GtkFixed` (or a subclass of it) made elsewhere (fork).
+    public init(fixed: UnsafeMutablePointer<GtkWidget>) {
+        super.init(fixed)
+    }
+
     public func put(_ child: Widget, x: Double, y: Double) {
         gtk_fixed_put(castedPointer(), child.widgetPointer, x, y)
         children.append(child)
