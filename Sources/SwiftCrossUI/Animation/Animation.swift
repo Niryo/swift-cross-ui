@@ -200,6 +200,9 @@ public enum Animator {
         var channel: Channel
     }
 
+    /// Whether geometry and opacity changes animate; when false they apply at once.
+    public static var isEnabled = true
+
     private static var tracks: [Key: Track] = [:]
     private static var ticking = false
     /// Frames rendered by running animations (diagnostics).
@@ -223,6 +226,12 @@ public enum Animator {
         apply: @escaping (SIMD2<Double>) -> Void
     ) {
         let key = Key(object: ObjectIdentifier(object), channel: channel)
+        // Fork: an app can turn animations off; each change then lands at once.
+        guard isEnabled else {
+            tracks[key] = nil
+            apply(to)
+            return
+        }
         let start = tracks[key]?.current ?? from
         if start == to {
             tracks[key] = nil

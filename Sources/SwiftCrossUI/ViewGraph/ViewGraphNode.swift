@@ -61,6 +61,10 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
     /// Whether `currentLayout` is a final (non-probing) layout, and whether the
     /// subtree has been committed since it was computed.
     private var currentLayoutIsFinal = false
+    /// Fork: the proposal and environment of the last layout that wasn't a caching probe, so a
+    /// commit after a later probe (which replaced `currentLayout`) can lay out for real again.
+    private var lastFinalProposal: ProposedViewSize?
+    private var lastFinalEnvironment: EnvironmentValues?
     private var committedCurrentLayout = false
     private var reusedFinalLayout = false
     /// The version of the child views this node's body produces: renewed
@@ -342,6 +346,10 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
 
         currentLayout = result
         currentLayoutIsFinal = !environment.allowLayoutCaching
+        if currentLayoutIsFinal {
+            lastFinalProposal = proposedSize
+            lastFinalEnvironment = environment
+        }
         committedCurrentLayout = false
         inputsDirty = false
         layoutDirty = false
@@ -356,6 +364,12 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
     /// - Returns: The most recently computed layout. Guaranteed to match the
     ///   result of the last call to ``computeLayout(with:proposedSize:environment:)``.
     public func commit() -> ViewLayoutResult {
+        // Fork: a caching probe ran after this node's last real layout (a parent reused its own
+        // final layout without laying this node out again), so `currentLayout` is the probe's;
+        // committing it would size the widgets for the probe's proposal (often zero).
+        if !currentLayoutIsFinal, let proposal = lastFinalProposal, let environment = lastFinalEnvironment {
+            _ = computeLayout(proposedSize: proposal, environment: environment)
+        }
         guard let currentLayout else {
             logger.warning("layout committed before being computed, ignoring")
             return .leafView(size: .zero)
