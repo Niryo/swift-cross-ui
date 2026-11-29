@@ -159,6 +159,9 @@ static void gtk_passthrough_fixed_init(GtkPassthroughFixed *self) {}
 
 static void gtk_passthrough_fixed_class_init(GtkPassthroughFixedClass *klass) {
     GTK_WIDGET_CLASS(klass)->contains = gtk_passthrough_fixed_contains;
+    // A group, as macOS reports a container view: GTK names no element with the generic role,
+    // so an accessible label set on a container would otherwise never reach assistive tools.
+    gtk_widget_class_set_accessible_role(GTK_WIDGET_CLASS(klass), GTK_ACCESSIBLE_ROLE_GROUP);
 }
 
 GtkWidget *gtk_passthrough_fixed_new(void) {
