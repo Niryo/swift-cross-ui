@@ -36,6 +36,9 @@ struct StateImpl<Storage: StateStorageProtocol> {
     var wrappedValue: Storage.Value {
         get { storage.value }
         nonmutating set {
+            // Fork: a write that leaves the value unchanged changes nothing, as in SwiftUI.
+            // Publishing it would lay out every view below the state's owner again.
+            if stateValuesEqual(storage.value, newValue) { return }
             storage.value = newValue
             storage.postSet()
         }
@@ -48,6 +51,7 @@ struct StateImpl<Storage: StateStorageProtocol> {
         return Binding(
             get: { storage.value },
             set: { newValue in
+                if stateValuesEqual(storage.value, newValue) { return }
                 storage.value = newValue
                 storage.postSet()
             }
@@ -90,5 +94,19 @@ extension StateStorageProtocol {
             }
         }
         didChange.send()
+    }
+}
+
+/// Fork: whether two state values are equal. Only `Equatable` values compare; anything else
+/// (an observable object, a closure) always counts as changed.
+func stateValuesEqual<Value>(_ old: Value, _ new: Value) -> Bool {
+    guard let old = old as? any Equatable else { return false }
+    return old.isEqual(toStateValue: new)
+}
+
+extension Equatable {
+    fileprivate func isEqual(toStateValue other: Any) -> Bool {
+        guard let other = other as? Self else { return false }
+        return self == other
     }
 }
