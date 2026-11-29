@@ -27,9 +27,25 @@ public class Pango {
         _ text: String,
         ellipsize: EllipsizeMode,
         proposedWidth: Double? = nil,
-        proposedHeight: Double? = nil
+        proposedHeight: Double? = nil,
+        letterSpacing: Double = 0,
+        lineHeight: Double? = nil
     ) -> (width: Int, height: Int) {
         pango_layout_set_text(layout, text, Int32(text.utf8.count))
+        // Fork: the letter spacing and absolute line height a label's CSS gives its own layout.
+        if letterSpacing != 0 || lineHeight != nil {
+            let attributes = pango_attr_list_new()
+            if letterSpacing != 0 {
+                pango_attr_list_insert(attributes, pango_attr_letter_spacing_new(Int32((letterSpacing * Double(PANGO_SCALE)).rounded())))
+            }
+            if let lineHeight {
+                pango_attr_list_insert(attributes, pango_attr_line_height_new_absolute(Int32((lineHeight * Double(PANGO_SCALE)).rounded())))
+            }
+            pango_layout_set_attributes(layout, attributes)
+            pango_attr_list_unref(attributes)
+        } else {
+            pango_layout_set_attributes(layout, nil)
+        }
         pango_layout_set_ellipsize(layout, ellipsize.toGtk())
 
         if let proposedWidth {

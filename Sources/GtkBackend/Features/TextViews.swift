@@ -66,11 +66,14 @@ extension GtkBackend: BackendFeatures.TextViews {
 
         LayoutStats.textMeasurements += 1
         let pango = measurementPango(for: widget)
+        let spacing = Self.textSpacing(for: environment)
         let (width, height) = pango.getTextSize(
             text,
             ellipsize: proposedHeight == nil ? .none : ellipsize,
             proposedWidth: proposedWidth.map(Double.init),
-            proposedHeight: proposedHeight.map(Double.init)
+            proposedHeight: proposedHeight.map(Double.init),
+            letterSpacing: spacing.letterSpacing,
+            lineHeight: spacing.lineHeight
         )
 
         var imposedHeight = height
@@ -96,7 +99,9 @@ extension GtkBackend: BackendFeatures.TextViews {
                     multilineString,
                     ellipsize: .none,
                     proposedWidth: nil,
-                    proposedHeight: nil
+                    proposedHeight: nil,
+                    letterSpacing: spacing.letterSpacing,
+                    lineHeight: spacing.lineHeight
                 ).height
                 lineLimitHeightCache[cacheKey] = heightLimit
             }

@@ -157,6 +157,16 @@ public final class GtkBackend {
             properties.append(.fontStyle("italic"))
         }
 
+        // Fork: tracking and line spacing, which GTK applies as the Pango letter-spacing and
+        // absolute line-height attributes `Pango.getTextSize` measures with (`textSpacing`).
+        let spacing = textSpacing(for: environment)
+        if spacing.letterSpacing != 0 {
+            properties.append(CSSProperty(key: "letter-spacing", value: "\(spacing.letterSpacing)px"))
+        }
+        if let lineHeight = spacing.lineHeight {
+            properties.append(CSSProperty(key: "line-height", value: "\(lineHeight)px"))
+        }
+
         if isControl {
             properties.append(.backgroundColor(controlBackgroundColor(for: environment)))
             properties.append(CSSProperty(key: "border", value: "none"))
@@ -164,6 +174,16 @@ public final class GtkBackend {
         }
 
         return properties
+    }
+
+    /// Fork: the letter spacing and the absolute line height (the font's line height plus the
+    /// line spacing, nil without spacing) that both the label's CSS and its measurement use.
+    static func textSpacing(for environment: EnvironmentValues) -> (letterSpacing: Double, lineHeight: Double?) {
+        let lineSpacing = environment.textLineSpacing
+        return (
+            environment.textTracking,
+            lineSpacing == 0 ? nil : environment.resolvedFont.lineHeight + lineSpacing
+        )
     }
 
     static func controlBackgroundColor(for environment: borrowing EnvironmentValues) -> Gtk.Color {
