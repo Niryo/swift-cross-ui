@@ -115,9 +115,16 @@ extension Button: TypeSafeView {
 
         // Buttons should always be set to label size + padding.
         // The backend representation of a button is expected not to have a minSize.
+        // A label that fills an unbounded proposal reports an infinite size; a button can't be
+        // infinite, so it takes the finite proposal, or none.
+        func finite(_ value: Double, proposed: Double?) -> Int {
+            if value.isFinite { return Int(value) }
+            if let proposed, proposed.isFinite { return Int(proposed) }
+            return 0
+        }
         let size = SIMD2(
-            Int(childResult.size.width) + buttonPadding.x,
-            Int(childResult.size.height) + buttonPadding.y
+            finite(childResult.size.width, proposed: childProposal.width) + buttonPadding.x,
+            finite(childResult.size.height, proposed: childProposal.height) + buttonPadding.y
         )
 
         return ViewLayoutResult
