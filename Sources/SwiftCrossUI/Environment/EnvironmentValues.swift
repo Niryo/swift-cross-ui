@@ -474,6 +474,21 @@ extension EnvironmentValues {
         }
     }
 
+    @Entry private var relayOutSheetStore = UncheckedSendable<(@MainActor () -> Void)?>(wrappedValue: nil)
+
+    /// Fork: lays out and commits the sheet this environment is in again, from its root. A
+    /// node inside a sheet whose own update kept its size calls this rather than committing
+    /// only itself: the sheet is laid out at an unspecified proposal, so a node's partial
+    /// commit can't resize what its content needs, and the change never shows.
+    @_spi(Backends) public var relayOutSheet: (@MainActor () -> Void)? {
+        get {
+            relayOutSheetStore.wrappedValue
+        }
+        set {
+            relayOutSheetStore.wrappedValue = newValue
+        }
+    }
+
     /// The current calendar that views should use when handling dates.
     @Entry public var calendar: Calendar = .current
 

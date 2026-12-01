@@ -126,36 +126,58 @@ struct SheetModifier<Content: View, SheetContent: View>: TypeSafeView {
                 isPresented.wrappedValue = false
             })
 
-            let sheetEnvironment =
+            // Fork: an update inside the sheet's content (its own state changed, say) lays out
+            // and commits the sheet again from its root. Sent to the presenting view's
+            // ancestors, as the outer environment would send a size change, it re-lays out the
+            // window, which reuses its unchanged layout and never reaches the sheet, so the
+            // content never commits.
+            let relayOut: @MainActor () -> Void = { [weak children] in children?.relayOutSheet?() }
+            var sheetEnvironment =
                 environment
                     .with(\.dismiss, dismissAction)
                     .with(\.sheet, sheet)
-
-            _ = children.sheetContentNode!.computeLayout(
-                with: sheetContent(),
-                proposedSize: .unspecified,
-                environment: sheetEnvironment
-            )
-            let result = children.sheetContentNode!.commit()
+                    .with(\.relayOutSheet, relayOut)
+            sheetEnvironment = sheetEnvironment.with(\.onResize) { size in
+                guard !size.width.isNaN else { return }
+                relayOut()
+            }
 
             let window = environment.window!
-            let preferences = result.preferences
-            backend.updateSheet(
-                sheet,
-                window: window as! NewBackend.Window,
-                // We intentionally use the outer environment rather than
-                // sheetEnvironment here, because this is meant to be the sheet's
-                // environment, not that of its content.
-                environment: environment,
-                size: result.size.vector,
-                onDismiss: { handleDismiss(children: children) },
-                cornerRadius: preferences.presentationCornerRadius,
-                detents: preferences.presentationDetents ?? [],
-                dragIndicatorVisibility: preferences.presentationDragIndicatorVisibility
-                    ?? .automatic,
-                backgroundColor: preferences.presentationBackground?.resolve(in: environment),
-                interactiveDismissDisabled: preferences.interactiveDismissDisabled ?? false
-            )
+            func layOutAndUpdate(_ children: Children, with content: SheetContent, fromRoot: Bool) {
+                guard let contentNode = children.sheetContentNode else { return }
+                // From the root, the content is laid out as if its parent had changed, so
+                // every node inside the sheet lays out and commits again.
+                let parentVersion = LayoutContext.parentVersion
+                if fromRoot { LayoutContext.parentVersion = ObservationIDs.next() }
+                _ = contentNode.computeLayout(
+                    with: content,
+                    proposedSize: .unspecified,
+                    environment: sheetEnvironment
+                )
+                LayoutContext.parentVersion = parentVersion
+                let result = contentNode.commit()
+                let preferences = result.preferences
+                backend.updateSheet(
+                    sheet,
+                    window: window as! NewBackend.Window,
+                    // We intentionally use the outer environment rather than
+                    // sheetEnvironment here, because this is meant to be the sheet's
+                    // environment, not that of its content.
+                    environment: environment,
+                    size: result.size.vector,
+                    onDismiss: { handleDismiss(children: children) },
+                    cornerRadius: preferences.presentationCornerRadius,
+                    detents: preferences.presentationDetents ?? [],
+                    dragIndicatorVisibility: preferences.presentationDragIndicatorVisibility
+                        ?? .automatic,
+                    backgroundColor: preferences.presentationBackground?.resolve(in: environment),
+                    interactiveDismissDisabled: preferences.interactiveDismissDisabled ?? false
+                )
+            }
+            layOutAndUpdate(children, with: sheetContent(), fromRoot: false)
+            children.relayOutSheet = { [weak children] in
+                if let children { layOutAndUpdate(children, with: sheetContent(), fromRoot: true) }
+            }
 
             let parentSheet = environment.sheet.map { $0 as! NewBackend.Sheet }
 
@@ -180,6 +202,7 @@ struct SheetModifier<Content: View, SheetContent: View>: TypeSafeView {
             children.window = nil
             children.parentSheet = nil
             children.sheetContentNode = nil
+            children.relayOutSheet = nil
         }
     }
 
@@ -189,6 +212,7 @@ struct SheetModifier<Content: View, SheetContent: View>: TypeSafeView {
         children.window = nil
         children.parentSheet = nil
         children.sheetContentNode = nil
+        children.relayOutSheet = nil
         isPresented.wrappedValue = false
     }
 }
@@ -211,6 +235,8 @@ class SheetModifierViewChildren<Child: View, SheetContent: View>: ViewGraphNodeC
     var sheet: Any?
     var window: Any?
     var parentSheet: Any?
+    /// Lays out and commits the presented sheet again after its content resized.
+    var relayOutSheet: (@MainActor () -> Void)?
 
     init(
         childNode: AnyViewGraphNode<Child>,

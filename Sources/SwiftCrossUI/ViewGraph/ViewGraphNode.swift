@@ -225,7 +225,11 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             // Same size at the current proposal, but sizes at other proposals
             // may have changed: drop the ancestors' cached probe results.
             parentEnvironment.onResize(LayoutContext.invalidationSignal)
-            _ = self.commit()
+            if let relayOutSheet = parentEnvironment.relayOutSheet {
+                relayOutSheet()
+            } else {
+                _ = self.commit()
+            }
         }
     }
 
