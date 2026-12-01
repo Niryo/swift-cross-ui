@@ -201,18 +201,22 @@ open class Widget: GObject {
         // I wrapped it in g_idle_add during my initial implementation after noticing
         // that it sometimes wouldn't get focused correctly. A google search suggested
         // g_idle_add and I never saw it again since.
+        //
+        // The idle callback holds a reference to the widget until it runs: a view torn down
+        // before then (a popover closing as it opens a dialog) would otherwise leave it a freed
+        // pointer. A widget that has since left its window is not focused.
+        g_object_ref(widgetPointer)
         g_idle_add(
             { (data) -> Int32 in
                 guard let dataPointer = data else { return 0 }
+                defer { g_object_unref(dataPointer) }
                 let widget = dataPointer.assumingMemoryBound(to: GtkWidget.self)
-                gtk_widget_grab_focus(widget)
-
                 // We need to tell gtk to display the focus ring for consistency.
                 // For programmatic focus changes it doesn't show the ring by default.
-                if let root = gtk_widget_get_root(widget) {
-                    let windowPtr = UnsafeMutablePointer<GtkWindow>(root)
-                    gtk_window_set_focus_visible(windowPtr, true.toGBoolean())
-                }
+                guard let root = gtk_widget_get_root(widget) else { return 0 }
+                gtk_widget_grab_focus(widget)
+                let windowPtr = UnsafeMutablePointer<GtkWindow>(root)
+                gtk_window_set_focus_visible(windowPtr, true.toGBoolean())
                 return 0
             },
             widgetPointer
