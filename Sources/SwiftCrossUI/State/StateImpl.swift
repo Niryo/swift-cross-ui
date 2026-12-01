@@ -34,7 +34,10 @@ struct StateImpl<Storage: StateStorageProtocol> {
     }
 
     var wrappedValue: Storage.Value {
-        get { storage.value }
+        get {
+            StateReads.record(storage)
+            return storage.value
+        }
         nonmutating set {
             // Fork: a write that leaves the value unchanged changes nothing, as in SwiftUI.
             // Publishing it would lay out every view below the state's owner again.
@@ -49,7 +52,10 @@ struct StateImpl<Storage: StateStorageProtocol> {
         // outer box which changes with each view update.
         let storage = storage
         return Binding(
-            get: { storage.value },
+            get: {
+                StateReads.record(storage)
+                return storage.value
+            },
             set: { newValue in
                 if stateValuesEqual(storage.value, newValue) { return }
                 storage.value = newValue
@@ -65,11 +71,15 @@ struct StateImpl<Storage: StateStorageProtocol> {
     }
 }
 
-protocol StateStorageProtocol: AnyObject {
+protocol StateStorageProtocol: StateChangeCounting {
     associatedtype Value
     var value: Value { get set }
     var didChange: Publisher { get }
     var downstreamObservation: Cancellable? { get set }
+}
+
+extension StateStorageProtocol {
+    var changeCount: UInt64 { didChange.sendCount }
 }
 
 extension StateStorageProtocol {

@@ -32,31 +32,33 @@ struct OnChangeModifier<Value: Equatable, Content: View>: View {
     var action: () -> Void
     var initial: Bool
 
-    // TODO: Should this go in computeLayout or commit?
-    func computeLayout<Backend: BaseAppBackend>(
+    // Fork: compared in `commit`, against the value the view was last committed with. A parent
+    // also lays the view out at the sizes it probes (its minimum, its ideal size), and a value
+    // read from a geometry reader differs at each of them: compared during `computeLayout`, it
+    // ran the action with each probe's value, whose state change laid the view out and probed
+    // it again.
+    func commit<Backend: BaseAppBackend>(
         _ widget: Backend.Widget,
         children: any ViewGraphNodeChildren,
-        proposedSize: ProposedViewSize,
+        layout: ViewLayoutResult,
         environment: EnvironmentValues,
         backend: Backend
-    ) -> ViewLayoutResult {
-        if let previousValue = storage.value, value != previousValue {
-            action()
-        } else if initial, storage.value == nil {
-            action()
-        }
-
-        if storage.value != value {
-            storage.value = value
-        }
-
-        return defaultComputeLayout(
+    ) {
+        defaultCommit(
             widget,
             children: children,
-            proposedSize: proposedSize,
+            layout: layout,
             environment: environment,
             backend: backend
         )
+
+        if let previousValue = storage.value, value != previousValue {
+            storage.value = value
+            action()
+        } else if storage.value == nil {
+            storage.value = value
+            if initial { action() }
+        }
     }
 }
 

@@ -31,7 +31,11 @@ public class Publisher {
     public init() {}
 
     /// Publishes a change to all observers serially on the current thread.
+    /// Fork: how many times the publisher has sent, so a reader can tell whether it changed.
+    public private(set) var sendCount: UInt64 = 0
+
     public func send() {
+        sendCount &+= 1
         for observation in self.observations.values {
             observation()
         }

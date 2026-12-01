@@ -53,10 +53,49 @@ public struct EnvironmentValues {
     /// layout caching because those updates are guaranteed to be non-final. The
     /// reason that we can't cache on non-final updates is that the last layout
     /// proposal received by each view must be its intended final proposal.
-    var allowLayoutCaching: Bool = false
+    ///
+    /// Fork: public, so a custom layout's probes outside this module can cache too.
+    public var allowLayoutCaching: Bool = false
 
     /// Backing storage for observable subscript
     private var observableObjects: [ObjectIdentifier: any ObservableObject]
+
+    /// Fork: whether every value here matches `other`'s, for ``EquatableView`` and
+    /// ``StateReadBoundary``. Equatable values compare with `==`, objects by identity and
+    /// optionals by what they wrap. Other values (closures, and structs of them) can't be
+    /// compared and count as the same, as a kept view's own closures do: a value of that kind
+    /// that must reach a kept subtree when it changes needs to be Equatable. The node's own
+    /// `onResize` is stored outside these values and isn't compared.
+    func hasSameValues(as other: EnvironmentValues) -> Bool {
+        guard values.count == other.values.count, observableObjects.count == other.observableObjects.count else {
+            return false
+        }
+        for (key, value) in values {
+            guard let otherValue = other.values[key], Self.isSameValue(value, otherValue) else { return false }
+        }
+        for (key, object) in observableObjects {
+            guard let otherObject = other.observableObjects[key], object === otherObject else { return false }
+        }
+        return true
+    }
+
+    private static func isSameValue(_ value: Any, _ other: Any) -> Bool {
+        if let value = value as? any Equatable {
+            return value.isEqual(toEnvironmentValue: other)
+        }
+        // An optional object or closure compares by what it wraps: set and unset differ.
+        let mirror = Mirror(reflecting: value)
+        if mirror.displayStyle == .optional {
+            let otherWrapped = Mirror(reflecting: other).children.first?.value
+            guard let wrapped = mirror.children.first?.value else { return otherWrapped == nil }
+            guard let otherWrapped else { return false }
+            return isSameValue(wrapped, otherWrapped)
+        }
+        if type(of: value) is AnyClass {
+            return (value as AnyObject) === (other as AnyObject)
+        }
+        return true
+    }
 
     /// Gets an environment value given an environment key's metatype.
     ///
@@ -528,4 +567,10 @@ public protocol EnvironmentKey<Value> {
     associatedtype Value
     /// The default value for the key.
     static var defaultValue: Value { get }
+}
+
+extension Equatable {
+    fileprivate func isEqual(toEnvironmentValue other: Any) -> Bool {
+        (other as? Self) == self
+    }
 }

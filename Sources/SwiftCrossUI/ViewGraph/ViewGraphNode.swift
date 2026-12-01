@@ -73,6 +73,10 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
     /// The parent output version this node's view last came from.
     private var seenParentVersion: UInt64 = .max
 
+    /// Fork: changes to this view's own states, and how many of them its body last saw.
+    private var stateChanges: UInt64 = 0
+    private var stateChangesLaidOut: UInt64 = 0
+
     /// Whether the widget has had its first update yet.
     private var hasHadFirstUpdate = false
 
@@ -160,10 +164,20 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
                 return // i.e. continue
             }
 
-            let cancellable = value.didChange.observeAsUIUpdater(backend: backend) { [weak self] in
-                LayoutStats.recordInvalidation(NodeView.self, cause: "state \(name)")
+            // Fork: each state queues its own update, so a handler that sets several of a
+            // view's states laid the view out once per state. The first update evaluates the
+            // body with all of them; the rest find nothing left to show and are dropped. The
+            // node is dirty from the change on, so a layout that runs for another reason before
+            // the queued update passes the new body's views down too.
+            cancellables.append(value.didChange.observe { [weak self] in
+                self?.stateChanges &+= 1
                 self?.inputsDirty = true
-                self?.bottomUpUpdate()
+            })
+            let cancellable = value.didChange.observeAsUIUpdater(backend: backend) { [weak self] in
+                guard let self, self.stateChanges != self.stateChangesLaidOut else { return }
+                LayoutStats.recordInvalidation(NodeView.self, cause: "state \(name)")
+                self.inputsDirty = true
+                self.bottomUpUpdate()
             }
             cancellables.append(cancellable)
         }
@@ -283,7 +297,16 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         // same view (bodies are functions of their inputs), so it doesn't
         // dirty this node; a window-wide change (``DataGeneration``) does.
         let parentVersion = LayoutContext.parentVersion
-        if newView != nil && parentVersion != seenParentVersion { inputsDirty = true }
+        if let newView, parentVersion != seenParentVersion {
+            if let boundary = newView as? any EquatableBoundary,
+                environment.hasSameValues(as: parentEnvironment), boundary.canReuse(previous: view)
+            {
+                // Fork: an equal view in an equivalent environment shows what it showed.
+                seenParentVersion = parentVersion
+            } else {
+                inputsDirty = true
+            }
+        }
         if epoch != DataGeneration.current { inputsDirty = true }
         if inputsDirty || layoutDirty {
             resultCache.removeAll(keepingCapacity: true)
@@ -313,6 +336,11 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         parentEnvironment = environment
         lastProposedSize = proposedSize
 
+        // Fork: the bodies below record the states they read (see ``StateReadBoundary``).
+        let enclosingRecorder = StateReads.current
+        StateReads.current = environment.stateReadRecorder
+        defer { StateReads.current = enclosingRecorder }
+
         let previousView: NodeView?
         if let newView {
             previousView = view
@@ -324,6 +352,7 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         let viewEnvironment = updateEnvironment(environment)
 
         dynamicPropertyUpdater.update(view, with: viewEnvironment, previousValue: previousView)
+        stateChangesLaidOut = stateChanges
 
         // Fork change: only reads made while evaluating this node's body are
         // observed (see BodyTracking); a new ID retires earlier observations.

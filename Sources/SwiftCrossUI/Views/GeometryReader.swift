@@ -60,6 +60,19 @@ public struct GeometryReader<Content: View>: TypeSafeView, View {
         backend: Backend
     ) -> ViewLayoutResult {
         let size = proposedSize.replacingUnspecifiedDimensions(by: ViewSize(10, 10))
+
+        // Fork: a probe (a parent measuring its minimum or ideal size) learns the reader's size
+        // without its content, which takes the proposal whatever it holds. Laying the content
+        // out at each probed size gave it a new version each time, which laid everything inside
+        // the reader (a whole transcript) out again at every probe of every pass.
+        if environment.allowLayoutCaching, let lastContentResult = children.lastContentResult {
+            return ViewLayoutResult(
+                size: size,
+                childResults: [lastContentResult],
+                participateInStackLayoutsWhenEmpty: true
+            )
+        }
+
         let view = BodyTracking.track { content(GeometryProxy(size: size)) }
 
         let environment = environment.with(\.layoutAlignment, .leading)
@@ -93,6 +106,7 @@ public struct GeometryReader<Content: View>: TypeSafeView, View {
             environment: environment
         )
         LayoutContext.parentVersion = previousParentVersion
+        children.lastContentResult = contentResult
 
         // A geometry reader always takes part in its stack's layout, even offered no space.
         return ViewLayoutResult(
@@ -120,6 +134,8 @@ class GeometryReaderChildren<Content: View>: ViewGraphNodeChildren {
     var lastSize: ViewSize?
     var lastParentVersion: UInt64?
     var contentVersion: UInt64 = 0
+    /// The content's latest layout, whose preferences a probe reports.
+    var lastContentResult: ViewLayoutResult?
 
     var widgets: [AnyWidget] {
         [node?.widget].compactMap { $0 }

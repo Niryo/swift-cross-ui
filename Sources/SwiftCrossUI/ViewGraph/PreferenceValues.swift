@@ -53,6 +53,11 @@ public struct PreferenceValues: Sendable {
     /// The layout priority of the view.
     var layoutPriority: Double
 
+    /// Fork: values a custom layout reads from its subviews (SwiftUI's `LayoutValueKey`), by
+    /// key. They travel with the layout result, so a subview whose cached layout is reused
+    /// still reports them.
+    public var layoutValues: [ObjectIdentifier: LayoutValue] = [:]
+
     /// Returns a copy of the preferences with the specified property set to the
     /// provided new value.
     ///
@@ -100,10 +105,24 @@ extension PreferenceValues {
             }
         }
 
+        // A later child's value for a key replaces an earlier one's.
+        layoutValues = children.reduce(into: [:]) { values, child in
+            values.merge(child.layoutValues) { _, new in new }
+        }
+
         if let firstChild = children.first, children.count == 1 {
             layoutPriority = firstChild.layoutPriority
         } else {
             layoutPriority = Self.defaultLayoutPriority
         }
+    }
+}
+
+/// Fork: a value of ``PreferenceValues/layoutValues``. Layout runs on the main actor only.
+public struct LayoutValue: @unchecked Sendable {
+    public let value: Any
+
+    public init(_ value: Any) {
+        self.value = value
     }
 }
