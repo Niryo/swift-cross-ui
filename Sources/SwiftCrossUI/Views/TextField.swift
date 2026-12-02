@@ -88,6 +88,12 @@ public struct TextField: ElementaryView, View {
         environment: EnvironmentValues,
         backend: Backend
     ) -> ViewLayoutResult {
+        // Fork: style the field before measuring it, as Button and ToggleButton do. Its natural
+        // height depends on the environment's font and control styling, which used to be applied
+        // only on commit, so the first layout measured an unstyled entry and the field's first
+        // edit changed its height and laid its ancestors out again (dropping the keys typed
+        // meanwhile on GTK).
+        update(widget, environment: environment, backend: backend)
         let naturalHeight = backend.naturalSize(of: widget).y
         let size = ViewSize(
             proposedSize.width ?? Self.idealWidth,
@@ -103,6 +109,21 @@ public struct TextField: ElementaryView, View {
     func commit<Backend: BaseAppBackend>(
         _ widget: Backend.Widget,
         layout: ViewLayoutResult,
+        environment: EnvironmentValues,
+        backend: Backend
+    ) {
+        update(widget, environment: environment, backend: backend)
+
+        let text = text
+        if text != backend.getContent(ofTextField: widget) {
+            backend.setContent(ofTextField: widget, to: text)
+        }
+
+        backend.setSize(of: widget, to: layout.size.vector)
+    }
+
+    private func update<Backend: BaseAppBackend>(
+        _ widget: Backend.Widget,
         environment: EnvironmentValues,
         backend: Backend
     ) {
@@ -133,12 +154,5 @@ public struct TextField: ElementaryView, View {
             },
             onSubmit: environment.onSubmit ?? {}
         )
-
-        let text = text
-        if text != backend.getContent(ofTextField: widget) {
-            backend.setContent(ofTextField: widget, to: text)
-        }
-
-        backend.setSize(of: widget, to: layout.size.vector)
     }
 }
