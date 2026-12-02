@@ -144,6 +144,9 @@ extension View where Self: GtkWidgetRepresentable {
         {
             backend.setSize(of: child, to: savedSizeRequest)
         }
+        // The widget outlives the view value it was made from: update it from this one, or it
+        // keeps applying the first value it was made with.
+        representingWidget.representable = self
         representingWidget.update(with: environment)
 
         let size = representingWidget.representable.sizeThatFits(
