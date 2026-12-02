@@ -441,11 +441,15 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             )
         }
 
+        // Fork: commit with the environment computeLayout gives the view, whose onResize reaches
+        // this node. A stack that lays its children out again on commit (an HStack offered no
+        // height) otherwise hands them the parent's onResize, so a child that later shrinks skips
+        // this node, and the parent reuses this node's stale layout.
         view.commit(
             widget,
             children: children,
             layout: currentLayout,
-            environment: parentEnvironment,
+            environment: updateEnvironment(parentEnvironment),
             backend: backend
         )
         // Fork: cached results stay valid while the node is clean (they're
