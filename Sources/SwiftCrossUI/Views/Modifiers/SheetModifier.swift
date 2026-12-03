@@ -165,7 +165,9 @@ struct SheetModifier<Content: View, SheetContent: View>: TypeSafeView {
                     // environment, not that of its content.
                     environment: environment,
                     size: result.size.vector,
-                    onDismiss: { handleDismiss(children: children) },
+                    // Fork: weak, so the presenting view's nodes can go while the sheet shows
+                    // (see `SheetModifierViewChildren.dismissOnRelease`).
+                    onDismiss: { [weak children] in if let children { handleDismiss(children: children) } },
                     cornerRadius: preferences.presentationCornerRadius,
                     detents: preferences.presentationDetents ?? [],
                     dragIndicatorVisibility: preferences.presentationDragIndicatorVisibility
@@ -192,6 +194,9 @@ struct SheetModifier<Content: View, SheetContent: View>: TypeSafeView {
             children.sheet = sheet
             children.window = window
             children.parentSheet = parentSheet
+            children.dismissOnRelease = {
+                backend.dismissSheet(sheet, window: window as! NewBackend.Window, parentSheet: parentSheet)
+            }
         } else if !isPresented.wrappedValue && children.sheet != nil {
             backend.dismissSheet(
                 children.sheet as! NewBackend.Sheet,
@@ -203,6 +208,7 @@ struct SheetModifier<Content: View, SheetContent: View>: TypeSafeView {
             children.parentSheet = nil
             children.sheetContentNode = nil
             children.relayOutSheet = nil
+            children.dismissOnRelease = nil
         }
     }
 
@@ -213,6 +219,7 @@ struct SheetModifier<Content: View, SheetContent: View>: TypeSafeView {
         children.parentSheet = nil
         children.sheetContentNode = nil
         children.relayOutSheet = nil
+        children.dismissOnRelease = nil
         isPresented.wrappedValue = false
     }
 }
@@ -237,6 +244,15 @@ class SheetModifierViewChildren<Child: View, SheetContent: View>: ViewGraphNodeC
     var parentSheet: Any?
     /// Lays out and commits the presented sheet again after its content resized.
     var relayOutSheet: (@MainActor () -> Void)?
+    /// Fork: dismisses the presented sheet. A view that leaves the window while its sheet shows
+    /// (an alert whose action closed the page that presented it) takes the sheet with it, as
+    /// SwiftUI does; otherwise the sheet stays up with nothing left to dismiss it.
+    var dismissOnRelease: (@MainActor () -> Void)?
+
+    deinit {
+        guard let dismissOnRelease else { return }
+        MainActor.assumeIsolated { dismissOnRelease() }
+    }
 
     init(
         childNode: AnyViewGraphNode<Child>,
