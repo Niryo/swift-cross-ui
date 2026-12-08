@@ -16,6 +16,8 @@ extension OptionalView: View {
     }
 }
 
+extension OptionalView: FlatLayoutTransparent {}
+
 extension OptionalView: TypeSafeView {
     typealias Children = OptionalViewChildren<V>
 
