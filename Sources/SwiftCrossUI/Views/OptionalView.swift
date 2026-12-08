@@ -49,6 +49,20 @@ extension OptionalView: TypeSafeView {
         environment: EnvironmentValues,
         backend: Backend
     ) -> ViewLayoutResult {
+        if let session = environment.flatLayoutSession {
+            return session.layOutGroup(children, count: 1) { _ in
+                _ = layOutChild(children: children, proposedSize: proposedSize, environment: environment, backend: backend)
+            }
+        }
+        return layOutChild(children: children, proposedSize: proposedSize, environment: environment, backend: backend)
+    }
+
+    @MainActor private func layOutChild<Backend: BaseAppBackend>(
+        children: OptionalViewChildren<V>,
+        proposedSize: ProposedViewSize,
+        environment: EnvironmentValues,
+        backend: Backend
+    ) -> ViewLayoutResult {
         let hasToggled: Bool
         let result: ViewLayoutResult
         if let view {
@@ -101,6 +115,13 @@ extension OptionalView: TypeSafeView {
                 backend.setPosition(ofChildAt: 0, in: widget, to: .zero)
             }
             children.hasToggled = false
+        }
+
+        if let session = environment.flatLayoutSession {
+            session.commitGroup(children, widget: widget, backend: backend, count: children.node == nil ? 0 : 1) { _ in
+                _ = children.node?.commit()
+            }
+            return
         }
 
         _ = children.node?.commit()

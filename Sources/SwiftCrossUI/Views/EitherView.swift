@@ -32,6 +32,8 @@ extension EitherView: View {
     }
 }
 
+extension EitherView: FlatLayoutTransparent {}
+
 extension EitherView: TypeSafeView {
     func children<Backend: BaseAppBackend>(
         backend: Backend,
@@ -55,6 +57,20 @@ extension EitherView: TypeSafeView {
 
     func computeLayout<Backend: BaseAppBackend>(
         _ widget: Backend.Widget,
+        children: EitherViewChildren<A, B>,
+        proposedSize: ProposedViewSize,
+        environment: EnvironmentValues,
+        backend: Backend
+    ) -> ViewLayoutResult {
+        if let session = environment.flatLayoutSession {
+            return session.layOutGroup(children, count: 1) { _ in
+                _ = layOutCase(children: children, proposedSize: proposedSize, environment: environment, backend: backend)
+            }
+        }
+        return layOutCase(children: children, proposedSize: proposedSize, environment: environment, backend: backend)
+    }
+
+    @MainActor private func layOutCase<Backend: BaseAppBackend>(
         children: EitherViewChildren<A, B>,
         proposedSize: ProposedViewSize,
         environment: EnvironmentValues,
@@ -127,6 +143,13 @@ extension EitherView: TypeSafeView {
             backend.insert(children.node.widget.into(), into: widget, at: 0)
             backend.setPosition(ofChildAt: 0, in: widget, to: .zero)
             children.hasSwitchedCase = false
+        }
+
+        if let session = environment.flatLayoutSession {
+            session.commitGroup(children, widget: widget, backend: backend, count: 1) { _ in
+                _ = children.node.erasedNode.commit()
+            }
+            return
         }
 
         _ = children.node.erasedNode.commit()

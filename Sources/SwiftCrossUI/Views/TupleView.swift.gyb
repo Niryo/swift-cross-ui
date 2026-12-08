@@ -28,7 +28,7 @@ private func layoutableChild<V: View>(
 
 /// Just a vessel for some default implementations to compress this generated code.
 @MainActor
-protocol TupleView: TypeSafeView {}
+protocol TupleView: TypeSafeView, FlatLayoutTransparent {}
 
 extension TupleView {
     @MainActor

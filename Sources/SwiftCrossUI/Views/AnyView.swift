@@ -13,6 +13,8 @@ public struct AnyView {
     }
 }
 
+extension AnyView: FlatLayoutTransparent {}
+
 extension AnyView: TypeSafeView {
     typealias Children = AnyViewChildren
 
@@ -61,6 +63,20 @@ extension AnyView: TypeSafeView {
         environment: EnvironmentValues,
         backend: Backend
     ) -> ViewLayoutResult {
+        if let session = environment.flatLayoutSession {
+            return session.layOutGroup(children, count: 1) { _ in
+                _ = layOutChild(children: children, proposedSize: proposedSize, environment: environment, backend: backend)
+            }
+        }
+        return layOutChild(children: children, proposedSize: proposedSize, environment: environment, backend: backend)
+    }
+
+    @MainActor private func layOutChild<Backend: BaseAppBackend>(
+        children: AnyViewChildren,
+        proposedSize: ProposedViewSize,
+        environment: EnvironmentValues,
+        backend: Backend
+    ) -> ViewLayoutResult {
         var (viewTypesMatched, result) = children.node.computeLayoutWithNewView(
             child,
             proposedSize,
@@ -102,6 +118,13 @@ extension AnyView: TypeSafeView {
             backend.insert(children.node.getWidget().into(), into: widget, at: 0)
             backend.setPosition(ofChildAt: 0, in: widget, to: .zero)
             children.widgetNeedsReinsertion = false
+        }
+
+        if let session = environment.flatLayoutSession {
+            session.commitGroup(children, widget: widget, backend: backend, count: 1) { _ in
+                _ = children.node.commit()
+            }
+            return
         }
 
         _ = children.node.commit()

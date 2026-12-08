@@ -2,7 +2,7 @@
 /// have bodies.
 ///
 /// Triggers a fatal error if rendered.
-public struct EmptyView: View, Sendable {
+public struct EmptyView: View, Sendable, FlatLayoutTransparent {
     /// The nonexistent body of an ``EmptyView``.
     ///
     /// - Warning: Do not access this property directly; it will trigger a fatal

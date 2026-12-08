@@ -1,6 +1,6 @@
 /// A view that groups views together without affecting their layout (allowing
 /// modifiers to be applied to a whole group of views at once).
-public struct Group<Content: View>: View {
+public struct Group<Content: View>: View, FlatLayoutTransparent {
     public var body: Content
 
     /// Creates a group.
@@ -38,6 +38,12 @@ public struct Group<Content: View>: View {
                 metadata: ["childrenType": "\(type(of: children))"]
             )
         }
+        if let session = environment.flatLayoutSession {
+            let layoutable = layoutableChildren(backend: backend, children: children)
+            return session.layOutGroup(children, count: layoutable.count) { index in
+                _ = layoutable[index].computeLayout(proposedSize: proposedSize, environment: environment)
+            }
+        }
         var cache = (children as? TupleViewChildren)?.stackLayoutCache ?? StackLayoutCache.initial
         let result = LayoutSystem.computeStackLayout(
             container: widget,
@@ -59,6 +65,13 @@ public struct Group<Content: View>: View {
         environment: EnvironmentValues,
         backend: Backend
     ) {
+        if let session = environment.flatLayoutSession {
+            let layoutable = layoutableChildren(backend: backend, children: children)
+            session.commitGroup(children, widget: widget, backend: backend, count: layoutable.count) { index in
+                _ = layoutable[index].commit()
+            }
+            return
+        }
         var cache = (children as? TupleViewChildren)?.stackLayoutCache ?? StackLayoutCache.initial
         LayoutSystem.commitStackLayout(
             container: widget,

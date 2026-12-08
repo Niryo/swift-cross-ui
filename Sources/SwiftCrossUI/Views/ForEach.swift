@@ -10,6 +10,8 @@ public struct ForEach<Items: Collection, ID: Hashable, Child> {
     var idKeyPath: KeyPath<Items.Element, ID>?
 }
 
+extension ForEach: FlatLayoutTransparent where Child: View {}
+
 extension ForEach: TypeSafeView, View where Child: View {
     typealias Children = ForEachViewChildren<Items, ID, Child>
 
@@ -193,6 +195,13 @@ extension ForEach: TypeSafeView, View where Child: View {
             }
         }
 
+        if let session = environment.flatLayoutSession {
+            let layoutable = children.layoutableChildren
+            return session.layOutGroup(children, count: layoutable.count) { index in
+                _ = layoutable[index].computeLayout(proposedSize: proposedSize, environment: environment)
+            }
+        }
+
         return LayoutSystem.computeStackLayout(
             container: widget,
             children: children.layoutableChildren,
@@ -263,6 +272,12 @@ extension ForEach: TypeSafeView, View where Child: View {
 
         children.layoutableChildren = layoutableChildren
 
+        if let session = environment.flatLayoutSession {
+            return session.layOutGroup(children, count: layoutableChildren.count) { index in
+                _ = layoutableChildren[index].computeLayout(proposedSize: proposedSize, environment: environment)
+            }
+        }
+
         return LayoutSystem.computeStackLayout(
             container: widget,
             children: layoutableChildren,
@@ -292,14 +307,21 @@ extension ForEach: TypeSafeView, View where Child: View {
         }
         children.queuedChanges = []
 
-        LayoutSystem.commitStackLayout(
-            container: widget,
-            children: children.layoutableChildren,
-            cache: &children.stackLayoutCache,
-            layout: layout,
-            environment: environment,
-            backend: backend
-        )
+        if let session = environment.flatLayoutSession {
+            let layoutable = children.layoutableChildren
+            session.commitGroup(children, widget: widget, backend: backend, count: layoutable.count) { index in
+                _ = layoutable[index].commit()
+            }
+        } else {
+            LayoutSystem.commitStackLayout(
+                container: widget,
+                children: children.layoutableChildren,
+                cache: &children.stackLayoutCache,
+                layout: layout,
+                environment: environment,
+                backend: backend
+            )
+        }
 
         // Reset layoutable children cache so that we recompute them during the
         // next update cycle. This is important at the moment because the `child`

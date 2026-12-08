@@ -209,6 +209,12 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
     /// current view gets updated due to a state change and has potential to trigger its parent to
     /// update as well, or the current view's child has propagated such an update upwards).
     private func bottomUpUpdate() {
+        // Fork: a view a custom layout sees through only records its children (see
+        // ``FlatLayoutSession``); the layout lays them out again, collecting them anew.
+        if let flatLayoutSession = parentEnvironment.flatLayoutSession {
+            flatLayoutSession.rootOnResize(currentLayout?.size ?? .zero)
+            return
+        }
         // First we compute what size the view will be after the update. If it will change size,
         // propagate the update to this node's parent instead of updating straight away.
         let currentSize = currentLayout?.size
@@ -289,6 +295,35 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             "View graph updated without parent window present in environment"
         )
 
+        // Fork: a custom layout collecting its subviews (see ``FlatLayoutSession``). A view it
+        // sees through records its children below; any other view is one subview, which the
+        // layout measures and places itself, with the environment it would have had here.
+        let flatLayoutSession = environment.flatLayoutSession
+        if let flatLayoutSession, !(NodeView.self is any FlatLayoutTransparent.Type) {
+            let version = LayoutContext.parentVersion
+            var leafEnvironment = environment
+            leafEnvironment.flatLayoutSession = nil
+            // The layout owns where the subview goes, so the subview's resizes lay it out again.
+            leafEnvironment.onResize = flatLayoutSession.rootOnResize
+            flatLayoutSession.registerLeaf(
+                LayoutSystem.LayoutableChild(
+                    computeLayout: { [self] proposedSize, environment in
+                        let enclosingVersion = LayoutContext.parentVersion
+                        LayoutContext.parentVersion = version
+                        defer { LayoutContext.parentVersion = enclosingVersion }
+                        return computeLayout(
+                            with: newView,
+                            proposedSize: proposedSize,
+                            environment: leafEnvironment.with(\.allowLayoutCaching, environment.allowLayoutCaching)
+                        )
+                    },
+                    commit: { [self] in commit() },
+                    tag: "\(NodeView.self)"
+                )
+            )
+            return .leafView(size: .zero)
+        }
+
         if !hasHadFirstUpdate {
             // We show the widget here instead of in init, because in init the widget
             // hasn't been added to its parent widget yet.
@@ -312,7 +347,9 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             }
         }
         if epoch != DataGeneration.current { inputsDirty = true }
-        if inputsDirty || layoutDirty {
+        // Fork: a view seen through records its children for the session at hand, so a cached
+        // result (an earlier session's) is never one to reuse.
+        if inputsDirty || layoutDirty || flatLayoutSession != nil {
             resultCache.removeAll(keepingCapacity: true)
         } else if !environment.allowLayoutCaching {
             if proposedSize == lastProposedSize, currentLayoutIsFinal, let currentLayout {
@@ -377,7 +414,7 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         // layout computations and the following commit, because groups of updates
         // following that pattern are assumed to be occurring within a single overarching
         // view update. Under that assumption, we can cache view layout results.
-        resultCache[proposedSize] = result
+        if flatLayoutSession == nil { resultCache[proposedSize] = result }
 
         currentLayout = result
         currentLayoutIsFinal = !environment.allowLayoutCaching

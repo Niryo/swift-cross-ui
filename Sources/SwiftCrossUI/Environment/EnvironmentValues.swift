@@ -57,6 +57,9 @@ public struct EnvironmentValues {
     /// Fork: public, so a custom layout's probes outside this module can cache too.
     public var allowLayoutCaching: Bool = false
 
+    /// Fork: set while a custom layout collects its subviews (see ``FlatLayoutSession``).
+    @_spi(Backends) public var flatLayoutSession: FlatLayoutSession? = nil
+
     /// Backing storage for observable subscript
     private var observableObjects: [ObjectIdentifier: any ObservableObject]
 
