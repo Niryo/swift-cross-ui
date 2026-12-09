@@ -6,8 +6,14 @@ extension GtkBackend: BackendFeatures.FocusHandling, BackendFeatures.FocusDisabl
     public func setFocus(of widget: Gtk.Widget, to focus: SwiftCrossUI.Focus) {
         if focus == .focused && ObjectIdentifier(widget) != lastFocusedWidget {
             widget.makeKey()
-        } else if focus == .unfocused {
-            widget.root?.setFocus(to: nil)
+        } else if focus == .unfocused, let root = widget.root,
+            let focused = gtk_root_get_focus(root.opaquePointer),
+            focused == widget.widgetPointer || gtk_widget_is_ancestor(focused, widget.widgetPointer) != 0
+        {
+            // As the AppKit backend resigns only its own first responder: a view whose focus
+            // reads false gives up the keyboard only while it (or a widget inside it) has it,
+            // rather than taking it from whichever control has it each time the view updates.
+            root.setFocus(to: nil)
         }
     }
 
