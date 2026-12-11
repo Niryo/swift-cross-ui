@@ -364,7 +364,10 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         }
         reusedFinalLayout = false
         if inputsDirty || outputVersion == 0 { outputVersion = ObservationIDs.next() }
-        seenParentVersion = parentVersion
+        // Only a layout that receives a view consumes the parent's output version.
+        // A bottom-up layout has no new view and runs outside its parent's layout.
+        // Keep its version so the parent can reuse the result just computed.
+        if newView != nil { seenParentVersion = parentVersion }
 
         LayoutStats.computed += 1
         if LayoutStats.byTypeEnabled {
