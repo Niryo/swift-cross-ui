@@ -67,7 +67,7 @@ extension GtkBackend: BackendFeatures.TextViews {
         LayoutStats.textMeasurements += 1
         let pango = measurementPango(for: widget)
         let spacing = Self.textSpacing(for: environment)
-        let (width, height) = pango.getTextSize(
+        let (measuredWidth, height) = pango.getTextSize(
             text,
             ellipsize: proposedHeight == nil ? .none : ellipsize,
             proposedWidth: proposedWidth.map(Double.init),
@@ -77,6 +77,13 @@ extension GtkBackend: BackendFeatures.TextViews {
         )
 
         var imposedHeight = height
+        // Fork: Pango rounds tracked glyph advances when it measures, and a label allocated that
+        // rounded width can still ellipsize its last character, so tracked text takes the
+        // rounding pixel when the proposal has room for it.
+        var width = measuredWidth
+        if spacing.letterSpacing != 0, width > 0, width + 1 <= proposedWidth ?? .max {
+            width += 1
+        }
 
         if let lineLimitSettings = environment.lineLimitSettings {
             // Fork change: the height of `limit` lines only depends on the

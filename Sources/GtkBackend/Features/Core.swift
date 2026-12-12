@@ -10,6 +10,14 @@ extension GtkBackend: BackendFeatures.Core {
         gtkApp.run { window in
             self.measurementCustomLabel = (self.createTextView() as! CustomLabel)
             self.precreatedWindow = window
+            // Fork: the system font's family for GTK's own widgets (menus, tooltips, entries,
+            // text views), which inherit it from their window or popover, set before the first
+            // view is built. Text SwiftCrossUI styles names the family itself (cssProperties).
+            if let family = Self.systemFontFamilyCSS {
+                let fontProvider = CSSProvider()
+                fontProvider.loadCss(from: "window, tooltip, popover { font-family: \(family); }")
+                self.systemFontCSSProvider = fontProvider
+            }
             callback()
 
             let provider = CSSProvider()

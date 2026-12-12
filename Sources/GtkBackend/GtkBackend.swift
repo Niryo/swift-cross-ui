@@ -119,24 +119,24 @@ public final class GtkBackend {
         switch font.identifier.kind {
             case .system:
                 properties.append(.fontSize(font.pointSize))
-                // For some reason I had to tweak these a bit to make them match
-                // up with AppKit's font weights. I didn't have to do that for
-                // Gtk3Backend (which matches SwiftUI's text layout and rendering
-                // remarkbly well).
+                // Fork: the CSS weights of AppKit's and SwiftUI's font weights. Upstream raised
+                // every weight one step to match AppKit's look with GTK's default fonts, which
+                // made regular text medium and, in a font with only regular and bold (DejaVu),
+                // medium and semibold text bold.
                 let weightNumber =
                     switch font.weight {
                         case .ultraLight:
                             200
                         case .thin:
-                            300
+                            100
                         case .light:
-                            400
+                            300
                         case .regular:
-                            500
+                            400
                         case .medium:
-                            600
+                            500
                         case .semibold:
-                            700
+                            600
                         case .bold:
                             700
                         case .heavy:
@@ -149,7 +149,11 @@ public final class GtkBackend {
                     case .monospaced:
                         properties.append(.fontFamily("monospace"))
                     case .default:
-                        break
+                        // Fork: named on the text itself, so a label measured before it joins a
+                        // window measures in the font it draws in.
+                        if let family = systemFontFamilyCSS {
+                            properties.append(.fontFamily(family))
+                        }
                 }
         }
 
@@ -176,12 +180,39 @@ public final class GtkBackend {
         return properties
     }
 
+    /// Fork: the font family GTK draws the system font in, nil for GTK's default font (the
+    /// desktop's). Set it before the main loop runs.
+    public nonisolated(unsafe) static var systemFontFamily: String?
+
+    /// `systemFontFamily` as a CSS string (fork).
+    static var systemFontFamilyCSS: String? {
+        systemFontFamily.map { family in
+            "\"" + family.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        }
+    }
+
+    /// Keeps the provider of `systemFontFamily` installed (fork).
+    var systemFontCSSProvider: CSSProvider?
+
+    /// Fork: the tracking, in pixels per character, that the app adds to text in the system
+    /// font (not its monospaced design) of a given size and weight. Apple's system font carries
+    /// size-dependent tracking of its own (its `trak` table); an app whose GTK font lacks it sets
+    /// this to match. Both a label's CSS and its measurement add it to the text's own tracking.
+    public nonisolated(unsafe) static var systemFontTracking: (@Sendable (_ pointSize: Double, _ weight: Font.Weight) -> Double)?
+
+    static func systemFontTracking(_ font: Font.Resolved) -> Double {
+        guard font.identifier.kind == .system, font.design == .default,
+              let tracking = systemFontTracking else { return 0 }
+        return tracking(font.pointSize, font.weight)
+    }
+
     /// Fork: the letter spacing and the absolute line height (the font's line height plus the
     /// line spacing, nil without spacing) that both the label's CSS and its measurement use.
     static func textSpacing(for environment: EnvironmentValues) -> (letterSpacing: Double, lineHeight: Double?) {
         let lineSpacing = environment.textLineSpacing
         return (
-            environment.textTracking,
+            environment.textTracking + systemFontTracking(environment.resolvedFont),
             lineSpacing == 0 ? nil : environment.resolvedFont.lineHeight + lineSpacing
         )
     }
