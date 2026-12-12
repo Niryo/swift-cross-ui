@@ -192,6 +192,16 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         return ObservationPolyfillCore.withObservationTracking {
             computation()
         } onChange: { [backend, weak self] in
+            // Fork: like a state change (see `init`), an observed change dirties the node now,
+            // not when the queued update runs. A layout that runs first for another reason (a
+            // child's resize) evaluates the body with the new values, and its children must see
+            // a new output version to take the views it passes down.
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    guard let self, self.currentViewModelObservationID == observationID else { return }
+                    self.inputsDirty = true
+                }
+            }
             backend.runInMainThread {
                 guard let self, self.currentViewModelObservationID == observationID else { return }
                 self.viewModelDidChange(backend: backend)
