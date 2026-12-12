@@ -65,6 +65,11 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
     /// commit after a later probe (which replaced `currentLayout`) can lay out for real again.
     private var lastFinalProposal: ProposedViewSize?
     private var lastFinalEnvironment: EnvironmentValues?
+    /// Fork: the proposal and resulting size of the last final layout the parent asked for (one
+    /// passing a view). The parent's commit can lay this node out again at another proposal (a
+    /// frame gives its child the clamped size), and a bottom-up update then sees only that one.
+    private var parentProposal: ProposedViewSize?
+    private var parentProposalSize: ViewSize?
     private var committedCurrentLayout = false
     private var reusedFinalLayout = false
     /// The version of the child views this node's body produces: renewed
@@ -238,6 +243,22 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             resultCache[lastProposedSize] = newLayout
             parentEnvironment.onResize(newLayout.size)
         } else {
+            // Fork: the size is the same only at the proposal the parent's commit pinned (a
+            // scroll view under a frame with a maximum height keeps the height the frame gave
+            // it as its content grows). At the parent's own proposal it may have changed, and
+            // then the parent lays this node out again.
+            if let parentProposal, parentProposal != lastProposedSize, let parentProposalSize {
+                let environment = parentEnvironment
+                let probe = computeLayout(
+                    proposedSize: parentProposal,
+                    environment: environment.with(\.allowLayoutCaching, true)
+                )
+                parentEnvironment = environment
+                if probe.size != parentProposalSize {
+                    environment.onResize(probe.size)
+                    return
+                }
+            }
             // Same size at the current proposal, but sizes at other proposals
             // may have changed: drop the ancestors' cached probe results.
             parentEnvironment.onResize(LayoutContext.invalidationSignal)
@@ -434,6 +455,10 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         if currentLayoutIsFinal {
             lastFinalProposal = proposedSize
             lastFinalEnvironment = environment
+            if newView != nil, !LayoutContext.isPinnedRelayout {
+                parentProposal = proposedSize
+                parentProposalSize = result.size
+            }
         }
         committedCurrentLayout = false
         inputsDirty = false

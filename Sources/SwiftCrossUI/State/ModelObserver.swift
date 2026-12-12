@@ -140,6 +140,11 @@ public enum LayoutContext {
     /// size at its current proposal: ancestors drop cached probe results.
     public static let invalidationSignal = ViewSize(.nan, .nan)
 
+    /// While a parent's commit lays its subtree out again at a size of its own choosing (a
+    /// frame filling its clamped size): the nodes below don't take that proposal for the one
+    /// their parents' layouts give them.
+    public static var isPinnedRelayout = false
+
     /// A fresh version: the views passed down may all be different.
     public static func newVersion() -> UInt64 { ObservationIDs.next() }
 }

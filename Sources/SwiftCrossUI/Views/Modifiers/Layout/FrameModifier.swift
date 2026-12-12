@@ -338,6 +338,9 @@ struct FlexibleFrameView<Child: View>: TypeSafeView {
         if (proposedFrameSize.width == nil && widthConstrained)
             || (proposedFrameSize.height == nil && heightConstrained)
         {
+            let enclosing = LayoutContext.isPinnedRelayout
+            LayoutContext.isPinnedRelayout = true
+            defer { LayoutContext.isPinnedRelayout = enclosing }
             _ = children.child0.computeLayout(
                 with: nil,
                 proposedSize: ProposedViewSize(frameSize),
