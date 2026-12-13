@@ -148,7 +148,7 @@ extension GtkBackend: BackendFeatures.Core {
     public func computeRootEnvironment(defaultEnvironment: EnvironmentValues) -> EnvironmentValues {
         defaultEnvironment
             .with(\.colorScheme, getPreferredColorScheme())
-            .with(\.appPhase, windows.contains(where: \.isActive) ? .active : .inactive)
+            .with(\.appPhase, windows.contains { isActive($0) } ? .active : .inactive)
     }
 
     public func setRootEnvironmentChangeHandler(

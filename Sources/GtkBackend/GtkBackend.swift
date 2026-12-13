@@ -26,6 +26,8 @@ public final class GtkBackend {
     var windows: [Window] = []
 
     var rootEnvironmentChangeHandler: (() -> Void)?
+    /// Each window's activity as the environment last reported it (fork, see `isActive(_:)`).
+    var reportedActivity: [ObjectIdentifier: Bool] = [:]
 
     var measurementCustomLabel: CustomLabel!
     /// Scroll observers of lazy stacks, by stack widget (fork).

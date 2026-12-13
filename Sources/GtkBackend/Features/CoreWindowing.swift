@@ -1,5 +1,6 @@
 import CGtk
 import Gtk
+import GtkCHelpers
 @_spi(Backends) import SwiftCrossUI
 
 extension GtkBackend: BackendFeatures.CoreWindowing {
@@ -29,8 +30,15 @@ extension GtkBackend: BackendFeatures.CoreWindowing {
 
         window.setChild(Gtk.Box())
 
-        window.notifyIsActive = { _ in
-            self.rootEnvironmentChangeHandler?()
+        // Fork: only a change of the activity the environment reports updates the views: each
+        // update recomputes the environment from the root, and a changed scene phase keeps every
+        // view below from reusing its layout, so the whole window was laid out again whenever a
+        // menu or popover opened or closed (see `isActive(_:)`).
+        reportedActivity[ObjectIdentifier(window)] = isActive(window)
+        Self.trackOpenPopovers(self)
+        window.notifyIsActive = { [weak self, weak window] _ in
+            guard let self, let window else { return }
+            self.reportActivityChange(of: window)
         }
 
         return window
@@ -109,7 +117,7 @@ extension GtkBackend: BackendFeatures.CoreWindowing {
     ) -> EnvironmentValues {
         // TODO: Record window scale factor in here
         rootEnvironment
-            .with(\.scenePhase, window.isActive ? .active : .inactive)
+            .with(\.scenePhase, isActive(window) ? .active : .inactive)
     }
 
     public func setWindowEnvironmentChangeHandler(
@@ -117,6 +125,37 @@ extension GtkBackend: BackendFeatures.CoreWindowing {
         to action: @escaping @Sendable @MainActor () -> Void
     ) {
         // TODO: Notify when window scale factor changes
+    }
+
+    /// Fork: whether `window` is active for the views, as on macOS: a window whose own menu or
+    /// popover is open stays active. An autohide popover takes the keyboard, which X11 reports to
+    /// its window as a focus loss (a keyboard grab), so GTK made the window inactive while it
+    /// showed, and active again once it closed.
+    func isActive(_ window: Gtk.Window) -> Bool {
+        window.isActive
+            || gtk_window_has_open_popover(UnsafeMutableRawPointer(window.widgetPointer).assumingMemoryBound(to: GtkWindow.self)) != 0
+    }
+
+    func reportActivityChange(of window: Gtk.Window) {
+        let active = isActive(window)
+        let key = ObjectIdentifier(window)
+        guard reportedActivity[key] != active else { return }
+        reportedActivity[key] = active
+        rootEnvironmentChangeHandler?()
+    }
+
+    /// The backend whose windows a closed popover may leave inactive: a window that lost the
+    /// focus while its popover showed (another application was chosen) learns it once it closes.
+    nonisolated(unsafe) private static weak var popoverTracker: GtkBackend?
+
+    private static func trackOpenPopovers(_ backend: GtkBackend) {
+        popoverTracker = backend
+        gtk_track_open_popovers {
+            MainActor.assumeIsolated {
+                guard let backend = GtkBackend.popoverTracker else { return }
+                for window in backend.windows { backend.reportActivityChange(of: window) }
+            }
+        }
     }
 
     func wrapInCustomRootContainer(_ widget: Widget) -> Widget {

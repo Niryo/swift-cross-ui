@@ -18,6 +18,11 @@ extern const GConnectFlags SHIM_G_CONNECT_AFTER;
 extern const GConnectFlags SHIM_G_CONNECT_SWAPPED;
 extern const GApplicationFlags SHIM_G_APPLICATION_HANDLES_OPEN;
 
+/// Fork: starts tracking the autohide popovers that are open, calling `closed` after one closes.
+void gtk_track_open_popovers(void (*closed)(void));
+/// Fork: whether one of `window`'s autohide popovers is open.
+gboolean gtk_window_has_open_popover(GtkWindow *window);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */
