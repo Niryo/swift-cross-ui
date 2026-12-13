@@ -72,6 +72,13 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
     private var parentProposalSize: ViewSize?
     private var committedCurrentLayout = false
     private var reusedFinalLayout = false
+    /// Fork: the proposal the subtree's widgets were last committed at, whether a layout that
+    /// laid the subtree out (and changed its descendants' current layouts) ran since, and
+    /// whether `currentLayout` came from the cache at a proposal the subtree isn't committed
+    /// at, so a commit has to lay it out for real first.
+    private var committedProposal: ProposedViewSize?
+    private var laidOutSinceCommit = false
+    private var needsLayoutBeforeCommit = false
     /// The version of the child views this node's body produces: renewed
     /// whenever it's laid out with changed inputs.
     private var outputVersion: UInt64 = 0
@@ -389,11 +396,37 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
                 reusedFinalLayout = committedCurrentLayout
                 return currentLayout
             }
+            // Fork: a frame's commit lays its child out again at the size it pinned (a column
+            // given its content's height, then each card its share), so a clean node alternates
+            // between two final proposals and never matched the last one: a parent's body
+            // running again laid every clean row of a list out twice. A clean node's result
+            // at a proposal still holds; only its descendants' current layouts may belong to
+            // another proposal, so unless the subtree is committed at this one, the commit lays
+            // it out for real first.
+            if let cachedResult = resultCache[proposedSize], !laidOutSinceCommit, let committedProposal {
+                LayoutStats.cacheHits += 1
+                currentLayout = cachedResult
+                currentLayoutIsFinal = true
+                lastProposedSize = proposedSize
+                lastFinalProposal = proposedSize
+                lastFinalEnvironment = environment
+                if newView != nil, !LayoutContext.isPinnedRelayout {
+                    parentProposal = proposedSize
+                    parentProposalSize = cachedResult.size
+                }
+                let isCommitted = proposedSize == committedProposal
+                committedCurrentLayout = isCommitted
+                reusedFinalLayout = isCommitted
+                needsLayoutBeforeCommit = !isCommitted
+                return cachedResult
+            }
         } else if let cachedResult = resultCache[proposedSize] {
             LayoutStats.cacheHits += 1
             return cachedResult
         }
         reusedFinalLayout = false
+        needsLayoutBeforeCommit = false
+        laidOutSinceCommit = true
         if inputsDirty || outputVersion == 0 { outputVersion = ObservationIDs.next() }
         // Only a layout that receives a view consumes the parent's output version.
         // A bottom-up layout has no new view and runs outside its parent's layout.
@@ -479,6 +512,10 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         // committing it would size the widgets for the probe's proposal (often zero).
         if !currentLayoutIsFinal, let proposal = lastFinalProposal, let environment = lastFinalEnvironment {
             _ = computeLayout(proposedSize: proposal, environment: environment)
+        } else if needsLayoutBeforeCommit, let proposal = lastFinalProposal, let environment = lastFinalEnvironment {
+            // Fork: `currentLayout` is a cached result at a proposal the subtree isn't committed at.
+            layoutDirty = true
+            _ = computeLayout(proposedSize: proposal, environment: environment)
         }
         guard let currentLayout else {
             logger.warning("layout committed before being computed, ignoring")
@@ -490,6 +527,8 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             return currentLayout
         }
         LayoutStats.commits += 1
+        committedProposal = lastProposedSize
+        laidOutSinceCommit = false
 
         if !currentLayout.isNeverFocusable {
             BackendHelpers.applyFocusRelatedProperties(
