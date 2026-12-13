@@ -126,9 +126,9 @@ public final class GtkBackend {
                 let weightNumber =
                     switch font.weight {
                         case .ultraLight:
-                            200
-                        case .thin:
                             100
+                        case .thin:
+                            200
                         case .light:
                             300
                         case .regular:
