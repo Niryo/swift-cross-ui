@@ -79,6 +79,10 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
     private var committedProposal: ProposedViewSize?
     private var laidOutSinceCommit = false
     private var needsLayoutBeforeCommit = false
+    /// Fork: the proposals whose `resultCache` entry a final layout computed. A probe's result
+    /// can differ from a final one (a scroll view probed at zero, a geometry reader), so only
+    /// these are reused as final layouts.
+    private var finalResultProposals: Set<ProposedViewSize> = []
     /// The version of the child views this node's body produces: renewed
     /// whenever it's laid out with changed inputs.
     private var outputVersion: UInt64 = 0
@@ -287,8 +291,11 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             return
         }
         let current = resultCache[lastProposedSize]
+        let currentIsFinal = finalResultProposals.contains(lastProposedSize)
         resultCache.removeAll(keepingCapacity: true)
+        finalResultProposals.removeAll(keepingCapacity: true)
         if let current { resultCache[lastProposedSize] = current }
+        if currentIsFinal { finalResultProposals.insert(lastProposedSize) }
         parentEnvironment.onResize(LayoutContext.invalidationSignal)
     }
 
@@ -389,6 +396,7 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         // result (an earlier session's) is never one to reuse.
         if inputsDirty || layoutDirty || flatLayoutSession != nil {
             resultCache.removeAll(keepingCapacity: true)
+            finalResultProposals.removeAll(keepingCapacity: true)
         } else if !environment.allowLayoutCaching {
             if proposedSize == lastProposedSize, currentLayoutIsFinal, let currentLayout {
                 LayoutStats.cacheHits += 1
@@ -403,7 +411,9 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             // at a proposal still holds; only its descendants' current layouts may belong to
             // another proposal, so unless the subtree is committed at this one, the commit lays
             // it out for real first.
-            if let cachedResult = resultCache[proposedSize], !laidOutSinceCommit, let committedProposal {
+            if finalResultProposals.contains(proposedSize), let cachedResult = resultCache[proposedSize],
+                !laidOutSinceCommit, let committedProposal
+            {
                 LayoutStats.cacheHits += 1
                 currentLayout = cachedResult
                 currentLayoutIsFinal = true
@@ -481,7 +491,14 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         // layout computations and the following commit, because groups of updates
         // following that pattern are assumed to be occurring within a single overarching
         // view update. Under that assumption, we can cache view layout results.
-        if flatLayoutSession == nil { resultCache[proposedSize] = result }
+        if flatLayoutSession == nil {
+            resultCache[proposedSize] = result
+            if environment.allowLayoutCaching {
+                finalResultProposals.remove(proposedSize)
+            } else {
+                finalResultProposals.insert(proposedSize)
+            }
+        }
 
         currentLayout = result
         currentLayoutIsFinal = !environment.allowLayoutCaching
