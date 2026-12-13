@@ -19,6 +19,7 @@ extension GtkBackend: BackendFeatures.TextViews {
             text: text,
             style: widget.css.bodyRepresentation,
             lineLimit: environment.lineLimitSettings.map { "\($0.limit)/\($0.reservesSpace)" },
+            truncationMode: environment.truncationMode,
             proposedWidth: proposedWidth,
             proposedHeight: proposedHeight
         )
@@ -159,6 +160,19 @@ extension GtkBackend: BackendFeatures.TextViews {
                     Justification.right
             }
 
+        // Fork: as SwiftUI's truncation mode; a line that doesn't fit is cut at its start,
+        // middle or end.
+        let ellipsize: EllipsizeMode =
+            switch environment.truncationMode {
+                case .head: .start
+                case .middle: .middle
+                case .tail: .end
+            }
+        if textView.ellipsize != ellipsize {
+            textView.ellipsize = ellipsize
+            textView.layoutNeedsHeight = true
+        }
+
         textView.selectable = environment.isTextSelectionEnabled
         let previousCSS = textView.css
         textView.css.set(properties: Self.cssProperties(for: environment), clear: true)
@@ -170,6 +184,7 @@ struct TextMeasurementKey: Hashable {
     var text: String
     var style: String
     var lineLimit: String?
+    var truncationMode: Text.TruncationMode
     var proposedWidth: Int?
     var proposedHeight: Int?
 }

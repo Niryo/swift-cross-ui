@@ -79,10 +79,14 @@ struct BackgroundModifier<Background: View, Foreground: View>: TypeSafeView {
 
         // TODO: Investigate the ordering of SwiftUI's preference merging for
         //   the background modifier.
-        return ViewLayoutResult(
+        var result = ViewLayoutResult(
             size: frameSize,
             childResults: [backgroundResult, foregroundResult]
         )
+        // Fork: as with an overlay, the decorated view keeps the foreground's layout traits.
+        result.preferences.layoutPriority = foregroundResult.preferences.layoutPriority
+        result.participateInStackLayoutsWhenEmpty = foregroundResult.participateInStackLayoutsWhenEmpty
+        return result
     }
 
     public func commit<Backend: BaseAppBackend>(

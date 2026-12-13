@@ -293,12 +293,15 @@ struct FlexibleFrameView<Child: View>: TypeSafeView {
         let childSize = childResult.size
 
         var frameSize = clampSize(childSize)
-        if maxWidth == .infinity, let proposedWidth = proposedSize.width {
-            frameSize.width = max(frameSize.width, proposedWidth)
+        // Fork: as SwiftUI's flexible frame, a frame with a maximum takes what it is offered up
+        // to that maximum, finite or not, rather than hugging a smaller child: a message bubble
+        // framed to at most 620 points is 620 wide in a wider column, its content at `alignment`.
+        if let maxWidth, let proposedWidth = proposedSize.width {
+            frameSize.width = min(maxWidth, max(frameSize.width, proposedWidth))
         }
 
-        if maxHeight == .infinity, let proposedHeight = proposedSize.height {
-            frameSize.height = max(frameSize.height, proposedHeight)
+        if let maxHeight, let proposedHeight = proposedSize.height {
+            frameSize.height = min(maxHeight, max(frameSize.height, proposedHeight))
         }
 
         return ViewLayoutResult(

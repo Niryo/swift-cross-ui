@@ -71,10 +71,17 @@ struct OverlayModifier<Content: View, Overlay: View>: TypeSafeView {
 
         // As in SwiftUI, the overlay never changes the content's size.
         _ = overlaySize
-        return ViewLayoutResult(
+        var result = ViewLayoutResult(
             size: contentSize,
             childResults: [contentResult, overlayResult]
         )
+        // Fork: as in SwiftUI, the decorated view keeps the content's layout traits. Merging the
+        // two children's preferences reset the layout priority, so a spacer with an overlay
+        // shared a stack's free room with its other flexible children instead of taking what
+        // they left, and an empty one lost its stack spacing.
+        result.preferences.layoutPriority = contentResult.preferences.layoutPriority
+        result.participateInStackLayoutsWhenEmpty = contentResult.participateInStackLayoutsWhenEmpty
+        return result
     }
 
     func commit<Backend: BaseAppBackend>(

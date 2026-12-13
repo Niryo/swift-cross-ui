@@ -91,6 +91,10 @@ extension GtkBackend: BackendFeatures.Sheets {
             parentSheet.nestedSheet = sheet
         }
         sheet.setTransient(for: parent)
+        // Fork: style classes for an app's stylesheet: the sheet's window is a `sheet`, and the
+        // window it covers is a `sheet-parent` while it is presented (a macOS sheet dims it).
+        gtk_widget_add_css_class(sheet.widgetPointer, "sheet")
+        gtk_widget_add_css_class(parent.widgetPointer, "sheet-parent")
         sheet.present()
     }
 
@@ -110,10 +114,16 @@ extension GtkBackend: BackendFeatures.Sheets {
             currentSheet = nestedSheet
         }
         for nestedSheet in nestedSheets.reversed() {
+            if let parent = gtk_window_get_transient_for(UnsafeMutablePointer<GtkWindow>(OpaquePointer(nestedSheet.widgetPointer))) {
+                gtk_widget_remove_css_class(UnsafeMutablePointer(OpaquePointer(parent)), "sheet-parent")
+            }
             nestedSheet.destroy()
             nestedSheet.onDismiss?()
         }
 
+        if let parent = gtk_window_get_transient_for(UnsafeMutablePointer<GtkWindow>(OpaquePointer(sheet.widgetPointer))) {
+            gtk_widget_remove_css_class(UnsafeMutablePointer(OpaquePointer(parent)), "sheet-parent")
+        }
         sheet.destroy()
     }
 

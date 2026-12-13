@@ -318,6 +318,9 @@ extension EnvironmentValues {
     /// How lines should be aligned relative to each other when line wrapped.
     @Entry public var multilineTextAlignment: HorizontalAlignment = .leading
 
+    /// Fork: where text that doesn't fit is truncated (SwiftUI's `truncationMode`).
+    @Entry public var truncationMode: Text.TruncationMode = .tail
+
     /// Fork: extra space between characters of displayed text, in points (SwiftUI's `tracking`).
     @Entry public var textTracking: Double = 0
 
