@@ -1,5 +1,8 @@
 import Foundation
 import ObservationPolyfillCore
+#if os(Linux)
+    import Observation
+#endif
 
 /// A view graph node storing a view, its widget, and its children (likely a
 /// collection of more nodes).
@@ -117,6 +120,7 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         environment: EnvironmentValues
     ) {
         self.backend = backend
+        LayoutStats.liveNodes += 1
 
         // Restore node snapshot if present.
         self.view = nodeView
@@ -199,24 +203,63 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         }
     }
 
+    deinit {
+        LayoutStats.liveNodes -= 1
+        retireTrackings()
+    }
+
+    /// Fork: every tracking this node installed and that hasn't fired yet. Native Observation
+    /// removes a tracking's registrations only when a property it read changes, so a tracking
+    /// whose properties never change stayed registered with every object it read for that
+    /// object's whole life: each body evaluation of each node left one behind (about 0.8 KB),
+    /// and navigating the board grew the app by megabytes a minute. Changing this object fires
+    /// them, and a fired tracking removes all its registrations; their handlers see a retired
+    /// observation and do nothing.
+    /// (Linux only: Apple platforms older than the Observation module have no registrar for it.)
+    #if os(Linux)
+        private let trackingLifetime = TrackingLifetime()
+    #endif
+
+    /// Ends this node's trackings so far: before a new observation (a layout evaluating the
+    /// body again) and when the node goes away.
+    nonisolated private func retireTrackings() {
+        #if os(Linux)
+            trackingLifetime.generation &+= 1
+        #endif
+    }
+
     func trackBody<Result>(_ computation: () -> Result) -> Result {
+        if LayoutStats.byTypeEnabled {
+            LayoutStats.trackedByType[String(String(describing: NodeView.self).prefix(80)), default: 0] += 1
+        }
         let observationID = currentViewModelObservationID
         // Run the body without the caller's scope, then observe only it.
         let previous = BodyTracking.current
         BodyTracking.current = nil
         defer { BodyTracking.current = previous }
+        #if os(Linux)
+            let lifetime = trackingLifetime
+        #endif
         return ObservationPolyfillCore.withObservationTracking {
-            computation()
+            // Fork: part of every tracking of this node, so bumping it ends them (see
+            // `retireTrackings`).
+            #if os(Linux)
+                _ = lifetime.generation
+            #endif
+            return computation()
         } onChange: { [backend, weak self] in
             // Fork: like a state change (see `init`), an observed change dirties the node now,
             // not when the queued update runs. A layout that runs first for another reason (a
             // child's resize) evaluates the body with the new values, and its children must see
             // a new output version to take the views it passes down.
             if Thread.isMainThread {
-                MainActor.assumeIsolated {
-                    guard let self, self.currentViewModelObservationID == observationID else { return }
+                let current = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, self.currentViewModelObservationID == observationID else { return false }
                     self.inputsDirty = true
+                    return true
                 }
+                // A retired tracking (a node laid out again since, or gone) has nothing to update.
+                guard current else { return }
             }
             backend.runInMainThread {
                 guard let self, self.currentViewModelObservationID == observationID else { return }
@@ -475,6 +518,7 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         // Fork change: only reads made while evaluating this node's body are
         // observed (see BodyTracking); a new ID retires earlier observations.
         currentViewModelObservationID = ObservationIDs.next()
+        retireTrackings()
         LayoutContext.parentVersion = outputVersion
         let result = BodyTracking.withCurrent(self) {
             view.computeLayout(
@@ -592,3 +636,23 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
         return currentLayout
     }
 }
+
+#if os(Linux)
+/// Fork: an observable value each view graph node reads in every tracking it installs, so the
+/// node can end them (see `ViewGraphNode.trackingLifetime`). Written by hand rather than with
+/// the macro, so it uses the platform's own registrar, as the trackings do.
+final class TrackingLifetime: Observation.Observable, @unchecked Sendable {
+    private let registrar = Observation.ObservationRegistrar()
+    private var storedGeneration: UInt64 = 0
+
+    var generation: UInt64 {
+        get {
+            registrar.access(self, keyPath: \.generation)
+            return storedGeneration
+        }
+        set {
+            registrar.withMutation(of: self, keyPath: \.generation) { storedGeneration = newValue }
+        }
+    }
+}
+#endif

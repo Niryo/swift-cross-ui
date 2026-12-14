@@ -1,5 +1,10 @@
 import CGtk
 
+/// Fork diagnostics: the Swift wrappers of GObjects alive now (not thread-safe; main thread only).
+public enum GObjectStats {
+    nonisolated(unsafe) public static var live = 0
+}
+
 open class GObject: GObjectRepresentable {
     public var gobjectPointer: UnsafeMutablePointer<CGtk.GObject>
 
@@ -10,14 +15,17 @@ open class GObject: GObjectRepresentable {
     public init<T>(_ pointer: UnsafeMutablePointer<T>?) {
         gobjectPointer = pointer!.cast()
         g_object_ref(gobjectPointer)
+        GObjectStats.live += 1
     }
 
     public init(_ pointer: OpaquePointer) {
         gobjectPointer = UnsafeMutablePointer(pointer)
         g_object_ref(gobjectPointer)
+        GObjectStats.live += 1
     }
 
     deinit {
+        GObjectStats.live -= 1
         // disconnect all GTK signal handlers before releasing the object
         // to prevent callbacks firing on deallocated Swift wrapper instances.
         for (id, _) in signals {
