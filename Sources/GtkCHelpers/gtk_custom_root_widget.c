@@ -64,7 +64,11 @@ void gtk_custom_root_widget_allocate(
     GtkCustomRootWidget *root_widget = GTK_CUSTOM_ROOT_WIDGET(widget);
     int child_minimum = 0, child_natural = 0;
     gtk_widget_measure(root_widget->child, GTK_ORIENTATION_HORIZONTAL, -1, &child_minimum, &child_natural, NULL, NULL);
-    gtk_widget_measure(root_widget->child, GTK_ORIENTATION_VERTICAL, width, &child_minimum, &child_natural, NULL, NULL);
+    // Fork: GTK only needs the child measured before it is allocated; SwiftCrossUI has laid it
+    // out already. During a transition a child can reach past the window for a few frames (a
+    // page sliding in), and a height asked for at the window's narrower width warned each frame.
+    int for_width = width > child_minimum ? width : child_minimum;
+    gtk_widget_measure(root_widget->child, GTK_ORIENTATION_VERTICAL, for_width, &child_minimum, &child_natural, NULL, NULL);
     gtk_widget_allocate(root_widget->child, width, height, 0, NULL);
 
     root_widget->has_been_allocated = true;
