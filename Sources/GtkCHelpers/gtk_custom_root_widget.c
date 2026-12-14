@@ -157,8 +157,29 @@ static gboolean gtk_passthrough_fixed_contains(GtkWidget *widget, double x, doub
 
 static void gtk_passthrough_fixed_init(GtkPassthroughFixed *self) {}
 
+/// Fork: a container SwiftCrossUI has sized measures as that size. GtkFixed's own measure
+/// covers every child's extent, so a child animating its size or position past its parent
+/// (a sidebar sliding out) made the parent's minimum, and the window's, larger than its size
+/// for each frame, and GTK warned on every measure. SwiftCrossUI places and sizes every child
+/// itself, so the children never need to grow the container.
+static void gtk_passthrough_fixed_measure(GtkWidget *widget, GtkOrientation orientation, int for_size,
+                                          int *minimum, int *natural, int *minimum_baseline, int *natural_baseline) {
+    int width = -1, height = -1;
+    gtk_widget_get_size_request(widget, &width, &height);
+    int request = orientation == GTK_ORIENTATION_HORIZONTAL ? width : height;
+    if (request >= 0) {
+        // GTK raises the result to the size request itself.
+        *minimum = 0;
+        *natural = 0;
+        return;
+    }
+    GTK_WIDGET_CLASS(gtk_passthrough_fixed_parent_class)->measure(widget, orientation, for_size, minimum, natural,
+                                                                   minimum_baseline, natural_baseline);
+}
+
 static void gtk_passthrough_fixed_class_init(GtkPassthroughFixedClass *klass) {
     GTK_WIDGET_CLASS(klass)->contains = gtk_passthrough_fixed_contains;
+    GTK_WIDGET_CLASS(klass)->measure = gtk_passthrough_fixed_measure;
     // A group, as macOS reports a container view: GTK names no element with the generic role,
     // so an accessible label set on a container would otherwise never reach assistive tools.
     gtk_widget_class_set_accessible_role(GTK_WIDGET_CLASS(klass), GTK_ACCESSIBLE_ROLE_GROUP);
