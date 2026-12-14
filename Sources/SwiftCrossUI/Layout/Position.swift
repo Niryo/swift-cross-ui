@@ -8,11 +8,14 @@ struct Position: Hashable, Sendable {
     /// The position's y component.
     var y: Double
 
+    /// Fork: rounded down (with a rounding error's tolerance), where sizes round up. A child's
+    /// right edge, `floor(x) + ceil(width)`, then never passes `ceil(x + width)`, so children
+    /// that fit their stack in fractional points fit its rounded size too. Rounding positions up
+    /// as well put a stack's last child up to a pixel past its parent (the window's sidebar,
+    /// divider and board summed to 1681 pixels in a 1680-pixel window), and GTK warned on every
+    /// measure of each such container.
     var vector: SIMD2<Int> {
-        SIMD2(
-            LayoutSystem.roundSize(x),
-            LayoutSystem.roundSize(y)
-        )
+        SIMD2(Int((x + 1e-6).rounded(.down)), Int((y + 1e-6).rounded(.down)))
     }
 
     /// Creates a new position.

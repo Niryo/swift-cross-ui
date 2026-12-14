@@ -39,7 +39,8 @@ extension GtkBackend: BackendFeatures.Widgets {
             let from = SIMD2<Double>(Double(current.width), Double(current.height))
             if from != target || Animator.target(of: widget, .size) != nil {
                 Animator.animate(widget, .size, from: from, to: target, animation: animation) { value in
-                    let rounded = SIMD2<Int>(value.rounded(.toNearestOrAwayFromZero))
+                    // Up, as layout sizes round (see `setPosition`).
+                    let rounded = SIMD2<Int>(value.rounded(.up))
                     widget.setSizeRequest(width: max(rounded.x, 0), height: max(rounded.y, 0))
                 }
                 return

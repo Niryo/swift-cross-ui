@@ -48,8 +48,10 @@ extension GtkBackend: BackendFeatures.GenericContainers {
         if freshWidgets.remove(ObjectIdentifier(child)) == nil, let animation = Animator.active {
             let from = container.position(of: child)
             if from != target || Animator.target(of: child, .position) != nil {
+                // Down, as layout positions round (and sizes up), so a child whose position
+                // and size animate together never ends a pixel past its parent mid-animation.
                 Animator.animate(child, .position, from: from, to: target, animation: animation) { value in
-                    container.move(child, x: value.x.rounded(), y: value.y.rounded())
+                    container.move(child, x: value.x.rounded(.down), y: value.y.rounded(.down))
                 }
                 return
             }
