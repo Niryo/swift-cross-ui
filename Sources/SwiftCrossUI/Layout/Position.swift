@@ -15,7 +15,15 @@ struct Position: Hashable, Sendable {
     /// divider and board summed to 1681 pixels in a 1680-pixel window), and GTK warned on every
     /// measure of each such container.
     var vector: SIMD2<Int> {
-        SIMD2(Int((x + 1e-6).rounded(.down)), Int((y + 1e-6).rounded(.down)))
+        SIMD2(Self.round(x), Self.round(y))
+    }
+
+    private static func round(_ value: Double) -> Int {
+        guard value.isFinite else { return value > 0 ? Int.max : (value < 0 ? Int.min : 0) }
+        let rounded = (value + 1e-6).rounded(.down)
+        if rounded >= Double(Int.max) { return Int.max }
+        if rounded <= Double(Int.min) { return Int.min }
+        return Int(rounded)
     }
 
     /// Creates a new position.

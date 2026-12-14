@@ -8,6 +8,9 @@ extension GObjectRepresentable {
     public func setProperty<V: GValueRepresentable>(named name: String, newValue: V) {
         var v = GValue()
         let value = g_value_init(&v, V.type)!
+        // Fork: a GValue owns a copy of a string or a reference to an object, which only
+        // `g_value_unset` releases; without it every label text set leaked its string.
+        defer { g_value_unset(value) }
         newValue.apply(to: value)
         g_object_set_property(gobjectPointer, name, value)
     }
@@ -22,6 +25,7 @@ extension GObjectRepresentable {
     public func getProperty<V: GValueRepresentable>(named name: String) -> V {
         var v = GValue()
         let value = g_value_init(&v, V.type)!
+        defer { g_value_unset(value) }
         g_object_get_property(gobjectPointer, name, value)
         return V(value)!
     }

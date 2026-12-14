@@ -19,6 +19,9 @@ public class CSSProvider {
 
     deinit {
         gtk_style_context_remove_provider_for_display(display, OpaquePointer(pointer))
+        // Fork: the provider `gtk_css_provider_new` returned is ours to release; it and its CSS
+        // leaked with every widget that had a provider of its own (each custom button).
+        g_object_unref(pointer)
     }
 
     /// Loads data into css_provider.
