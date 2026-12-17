@@ -30,8 +30,6 @@ public final class GtkBackend {
     var reportedActivity: [ObjectIdentifier: Bool] = [:]
 
     var measurementCustomLabel: CustomLabel!
-    /// Scroll observers of lazy stacks, by stack widget (fork).
-    var lazyStackObservers: [ObjectIdentifier: AdjustmentObserver] = [:]
     /// Widgets inserted but not yet positioned (fork: not animated).
     var freshWidgets: Set<ObjectIdentifier> = []
     /// Line-limit heights by limit + text style (fork change).

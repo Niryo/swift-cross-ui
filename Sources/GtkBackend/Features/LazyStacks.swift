@@ -30,11 +30,37 @@ extension GtkBackend: LazyStackViewportSupport {
 
     public func observeScrolling(of widget: Widget, _ action: @escaping @MainActor () -> Void) -> Bool {
         guard let scrolled = enclosingScrolledWindow(of: widget) else { return false }
-        let observer = AdjustmentObserver(scrolledWindow: OpaquePointer(scrolled)) {
-            MainActor.assumeIsolated { action() }
+        // Run outside the adjustment signal: GTK may still be allocating its children.
+        var scheduled = false
+        guard let observer = AdjustmentObserver(scrolledWindow: OpaquePointer(scrolled), { [weak self, weak widget] in
+            MainActor.assumeIsolated {
+                guard let self, !scheduled else { return }
+                scheduled = true
+                self.runInMainThread { [weak widget] in
+                    scheduled = false
+                    guard widget != nil else { return }
+                    action()
+                }
+            }
+        }) else { return false }
+        g_object_set_data_full(widget.gobjectPointer, "swift-cross-ui-lazy-scroll",
+                               Unmanaged.passRetained(observer).toOpaque()) { pointer in
+            if let pointer { Unmanaged<AdjustmentObserver>.fromOpaque(pointer).release() }
         }
-        lazyStackObservers[ObjectIdentifier(widget)] = observer
         return true
+    }
+
+    public func orderRows(_ rows: [Widget], in widget: Widget) {
+        var next: UnsafeMutablePointer<GtkWidget>?
+        var ordered = Set<UnsafeMutablePointer<GtkWidget>>()
+        for row in rows.reversed() {
+            let child = row.widgetPointer
+            guard ordered.insert(child).inserted else { continue }
+            if gtk_widget_get_next_sibling(child) != next {
+                gtk_widget_insert_before(child, widget.widgetPointer, next)
+            }
+            next = child
+        }
     }
 
     public func setRowVisible(_ widget: Widget, _ visible: Bool) {

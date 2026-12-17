@@ -1,6 +1,10 @@
 import Foundation
 
-// Fork addition (POC): a lazily materialized vertical stack.
+extension EnvironmentValues {
+    @Entry var lazyStackViewportHeight: Double? = nil
+}
+
+// Fork addition: a lazily materialized vertical stack.
 //
 // Only rows overlapping the scroll view's visible rect (plus a margin) get
 // view graph nodes and widgets; the rest are estimated (average measured
@@ -27,6 +31,12 @@ public protocol LazyStackViewportSupport {
     /// registration per widget).
     func observeScrolling(of widget: LazyWidget, _ action: @escaping @MainActor () -> Void) -> Bool
     func setRowVisible(_ widget: LazyWidget, _ visible: Bool)
+    /// Keep native keyboard and accessibility traversal in data order.
+    func orderRows(_ rows: [LazyWidget], in widget: LazyWidget)
+}
+
+extension LazyStackViewportSupport {
+    public func orderRows(_ rows: [LazyWidget], in widget: LazyWidget) {}
 }
 
 public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>: TypeSafeView, View {
@@ -80,6 +90,10 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
         }
         let elements = content.elements
         let ids = elements.map { $0[keyPath: idKeyPath] }
+        if children.elementOrder != ids {
+            children.elementOrder = ids
+            children.nativeOrderNeedsUpdate = true
+        }
 
         // Drop rows whose elements are gone.
         let live = Set(ids)
@@ -88,18 +102,28 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
             children.order.remove(at: index)
             children.nodes[id] = nil
             children.heights[id] = nil
+            children.widths[id] = nil
         }
         children.reindex()
 
         let visible: ClosedRange<Double>
         if let range = Self.visibleRange(of: widget, backend: backend) {
             visible = (range.offset - margin)...(range.offset + range.height + margin)
+        } else if backend is any LazyStackViewportSupport,
+                  let height = environment.lazyStackViewportHeight {
+            // Before the first GTK allocation the enclosing scroll view knows its proposal.
+            visible = -margin...(height + margin)
         } else {
-            visible = -margin...(1400 + margin)  // not laid out yet: assume a window's worth
+            visible = -.infinity ... .infinity
+        }
+        let rowProposal = ProposedViewSize(proposedSize.width, nil)
+        if !environment.allowLayoutCaching, children.measuredWidth != rowProposal.width {
+            children.heights.removeAll(keepingCapacity: true)
+            children.widths.removeAll(keepingCapacity: true)
+            children.measuredWidth = rowProposal.width
         }
         let measured = children.heights.values
         let estimate = measured.isEmpty ? estimatedRowHeight : measured.reduce(0, +) / Double(measured.count)
-        let rowProposal = ProposedViewSize(proposedSize.width, nil)
         // The same environment a VStack gives its children.
         let rowEnvironment = environment
             .with(\.layoutOrientation, .vertical)
@@ -125,9 +149,13 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
                     children.order.append(id)
                     children.index[id] = children.order.count - 1
                     backend.insert(node.widget.into(), into: widget, at: children.order.count - 1)
+                    children.nativeOrderNeedsUpdate = true
                 }
                 let result = node.computeLayout(with: view, proposedSize: rowProposal, environment: rowEnvironment)
+                if !environment.allowLayoutCaching {
                 children.heights[id] = result.size.height
+                children.widths[id] = result.size.width
+            }
                 width = max(width, result.size.width)
                 placed.append((id, y, result.size))
                 childResults.append(result)
@@ -139,6 +167,7 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
         }
         if !environment.allowLayoutCaching {
             children.placed = placed
+            width = max(width, children.widths.values.max() ?? 0)
         }
 
         // Re-layout this view when the enclosing scroll view scrolls (the
@@ -151,7 +180,7 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
         }
 
         return ViewLayoutResult(
-            size: ViewSize(proposedSize.width ?? width, y),
+            size: ViewSize(width, y),
             childResults: childResults
         )
     }
@@ -164,6 +193,11 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
         backend: Backend
     ) {
         backend.setSize(of: widget, to: layout.size.vector)
+        if children.nativeOrderNeedsUpdate {
+            Self.orderRows(children.elementOrder.compactMap { children.nodes[$0]?.widget },
+                           in: widget, backend: backend)
+            children.nativeOrderNeedsUpdate = false
+        }
         let shown = Set(children.placed.map(\.id))
         for id in children.order where !shown.contains(id) {
             if let node = children.nodes[id] {
@@ -211,6 +245,15 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
         return observe(backend)
     }
 
+    private static func orderRows<Backend: BaseAppBackend>(
+        _ rows: [AnyWidget], in widget: Backend.Widget, backend: Backend
+    ) {
+        func update<B: LazyStackViewportSupport>(_ backend: B) {
+            backend.orderRows(rows.map { $0.into() }, in: widget as! B.LazyWidget)
+        }
+        if let backend = backend as? any LazyStackViewportSupport { update(backend) }
+    }
+
     private static func setRowVisible<Backend: BaseAppBackend>(
         _ widget: Backend.Widget, _ visible: Bool, backend: Backend
     ) {
@@ -228,7 +271,11 @@ public final class LazyVStackChildren<ID: Hashable, Row: View>: ViewGraphNodeChi
     /// Row IDs in the container's child order.
     var order: [ID] = []
     var index: [ID: Int] = [:]
+    var elementOrder: [ID] = []
+    var nativeOrderNeedsUpdate = false
     var heights: [ID: Double] = [:]
+    var widths: [ID: Double] = [:]
+    var measuredWidth: Double?
     /// The rows placed by the last final layout.
     var placed: [(id: ID, y: Double, size: ViewSize)] = []
     var observingScroll = false

@@ -87,10 +87,14 @@ public struct ScrollView<Content: View>: TypeSafeView, View {
         // final proposal always equals the probe, so lay the content out once
         // instead of a caching probe followed by a full second pass.
         let scrollBarsTakeNoSpace = backend.scrollBarWidth == 0
+        var childEnvironment = environment
+        if axes.contains(.vertical), let height = proposedSize.height, height > 0 {
+            childEnvironment.lazyStackViewportHeight = height.isFinite ? height : (environment.lazyStackViewportHeight ?? 640)
+        }
         let childResult = children.child.computeLayout(
             with: body,
             proposedSize: childProposal,
-            environment: environment.with(
+            environment: childEnvironment.with(
                 \.allowLayoutCaching,
                 (!willEarlyExit && !scrollBarsTakeNoSpace) || environment.allowLayoutCaching
             )

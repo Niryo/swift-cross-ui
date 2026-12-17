@@ -8,6 +8,9 @@ public struct ForEach<Items: Collection, ID: Hashable, Child> {
     var child: (Items.Element) -> Child
     /// The path to the property used as Identifier
     var idKeyPath: KeyPath<Items.Element, ID>?
+
+    /// Whether these rows can retain their identity in a lazy stack.
+    public var hasStableIdentity: Bool { idKeyPath != nil }
 }
 
 extension ForEach: FlatLayoutTransparent where Child: View {}
