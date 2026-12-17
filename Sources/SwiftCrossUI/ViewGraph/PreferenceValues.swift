@@ -51,7 +51,7 @@ public struct PreferenceValues: Sendable {
     var deselectListViews: (@Sendable @MainActor () -> Void)?
 
     /// The layout priority of the view.
-    var layoutPriority: Double
+    public var layoutPriority: Double
 
     /// Fork: values a custom layout reads from its subviews (SwiftUI's `LayoutValueKey`), by
     /// key. They travel with the layout result, so a subview whose cached layout is reused
