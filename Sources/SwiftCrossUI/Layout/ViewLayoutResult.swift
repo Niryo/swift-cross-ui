@@ -12,6 +12,9 @@ public struct ViewLayoutResult {
     /// If a view can ever become focusable (even if it's not focusable right now)
     /// then this must be set to `false`.
     public var isNeverFocusable = true
+    /// Optional data a custom view needs to place children for this exact measurement.
+    /// Layout caches preserve it alongside the size, including for equal-size proposals.
+    @_spi(Backends) public var commitData: AnyObject?
 
     public init(
         size: ViewSize,
