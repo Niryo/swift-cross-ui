@@ -89,7 +89,15 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
             fatalError("LazyVStack needs a ForEach with an id key path")
         }
         let elements = content.elements
-        let ids = elements.map { $0[keyPath: idKeyPath] }
+        // Offset pages can overlap if new rows arrive while scrolling. Equal IDs still
+        // need distinct widget positions, while the first occurrence keeps its state.
+        var occurrences: [ID: Int] = [:]
+        let ids = elements.map { element in
+            let id = element[keyPath: idKeyPath]
+            let occurrence = occurrences[id, default: 0]
+            occurrences[id] = occurrence + 1
+            return LazyStackRowKey(id: id, occurrence: occurrence)
+        }
         if children.elementOrder != ids {
             children.elementOrder = ids
             children.nativeOrderNeedsUpdate = true
@@ -133,7 +141,7 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
 
         var y = 0.0
         var width = 0.0
-        var placed: [(id: ID, y: Double, size: ViewSize)] = []
+        var placed: [(id: LazyStackRowKey<ID>, y: Double)] = []
         var childResults: [ViewLayoutResult] = []
         for (offset, element) in elements.enumerated() {
             let id = ids[offset]
@@ -153,11 +161,11 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
                 }
                 let result = node.computeLayout(with: view, proposedSize: rowProposal, environment: rowEnvironment)
                 if !environment.allowLayoutCaching {
-                children.heights[id] = result.size.height
-                children.widths[id] = result.size.width
-            }
+                    children.heights[id] = result.size.height
+                    children.widths[id] = result.size.width
+                }
                 width = max(width, result.size.width)
-                placed.append((id, y, result.size))
+                placed.append((id, y))
                 childResults.append(result)
                 y += result.size.height
             } else {
@@ -265,19 +273,24 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
     }
 }
 
+struct LazyStackRowKey<ID: Hashable>: Hashable {
+    let id: ID
+    let occurrence: Int
+}
+
 /// The lazily created rows of a ``LazyVStack``.
 public final class LazyVStackChildren<ID: Hashable, Row: View>: ViewGraphNodeChildren {
-    var nodes: [ID: AnyViewGraphNode<Row>] = [:]
+    var nodes: [LazyStackRowKey<ID>: AnyViewGraphNode<Row>] = [:]
     /// Row IDs in the container's child order.
-    var order: [ID] = []
-    var index: [ID: Int] = [:]
-    var elementOrder: [ID] = []
+    var order: [LazyStackRowKey<ID>] = []
+    var index: [LazyStackRowKey<ID>: Int] = [:]
+    var elementOrder: [LazyStackRowKey<ID>] = []
     var nativeOrderNeedsUpdate = false
-    var heights: [ID: Double] = [:]
-    var widths: [ID: Double] = [:]
+    var heights: [LazyStackRowKey<ID>: Double] = [:]
+    var widths: [LazyStackRowKey<ID>: Double] = [:]
     var measuredWidth: Double?
     /// The rows placed by the last final layout.
-    var placed: [(id: ID, y: Double, size: ViewSize)] = []
+    var placed: [(id: LazyStackRowKey<ID>, y: Double)] = []
     var observingScroll = false
 
     func reindex() {

@@ -52,10 +52,8 @@ extension GtkBackend: LazyStackViewportSupport {
 
     public func orderRows(_ rows: [Widget], in widget: Widget) {
         var next: UnsafeMutablePointer<GtkWidget>?
-        var ordered = Set<UnsafeMutablePointer<GtkWidget>>()
         for row in rows.reversed() {
             let child = row.widgetPointer
-            guard ordered.insert(child).inserted else { continue }
             if gtk_widget_get_next_sibling(child) != next {
                 gtk_widget_insert_before(child, widget.widgetPointer, next)
             }
