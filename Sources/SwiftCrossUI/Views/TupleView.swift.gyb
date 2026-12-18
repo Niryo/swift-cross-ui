@@ -106,7 +106,9 @@ public struct ${view}<
     }
 }
 
-extension ${view}: View {
+extension ${view}: View, StaticViewGraphName {
+    static var viewGraphName: String { "${view}" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []

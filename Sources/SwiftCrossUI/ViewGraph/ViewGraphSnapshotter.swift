@@ -1,5 +1,10 @@
 import Foundation
 
+/// The same widget and snapshot name as the concrete type's unspecialized name.
+protocol StaticViewGraphName {
+    static var viewGraphName: String { get }
+}
+
 public struct ViewGraphSnapshotter: ErasedViewGraphNodeTransformer {
     public struct NodeSnapshot: CustomDebugStringConvertible, Equatable {
         var viewTypeName: String
@@ -104,7 +109,8 @@ public struct ViewGraphSnapshotter: ErasedViewGraphNodeTransformer {
         // type names was a few percent of building a board).
         let key = ObjectIdentifier(V.self)
         if let name = nameCache.withLock({ $0[key] }) { return name }
-        let name = String(String(describing: V.self).split(separator: "<")[0])
+        let name = (V.self as? any StaticViewGraphName.Type)?.viewGraphName
+            ?? String(String(describing: V.self).split(separator: "<")[0])
         nameCache.withLock { $0[key] = name }
         return name
     }

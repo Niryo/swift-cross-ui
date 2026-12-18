@@ -93,7 +93,9 @@ public struct TupleView1<
     }
 }
 
-extension TupleView1: View {
+extension TupleView1: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView1" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -215,7 +217,9 @@ public struct TupleView2<
     }
 }
 
-extension TupleView2: View {
+extension TupleView2: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView2" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -273,7 +277,9 @@ public struct TupleView3<
     }
 }
 
-extension TupleView3: View {
+extension TupleView3: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView3" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -335,7 +341,9 @@ public struct TupleView4<
     }
 }
 
-extension TupleView4: View {
+extension TupleView4: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView4" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -401,7 +409,9 @@ public struct TupleView5<
     }
 }
 
-extension TupleView5: View {
+extension TupleView5: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView5" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -472,7 +482,9 @@ public struct TupleView6<
     }
 }
 
-extension TupleView6: View {
+extension TupleView6: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView6" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -547,7 +559,9 @@ public struct TupleView7<
     }
 }
 
-extension TupleView7: View {
+extension TupleView7: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView7" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -627,7 +641,9 @@ public struct TupleView8<
     }
 }
 
-extension TupleView8: View {
+extension TupleView8: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView8" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -711,7 +727,9 @@ public struct TupleView9<
     }
 }
 
-extension TupleView9: View {
+extension TupleView9: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView9" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -809,7 +827,9 @@ public struct TupleView10<
     }
 }
 
-extension TupleView10: View {
+extension TupleView10: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView10" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -913,7 +933,9 @@ public struct TupleView11<
     }
 }
 
-extension TupleView11: View {
+extension TupleView11: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView11" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -1022,7 +1044,9 @@ public struct TupleView12<
     }
 }
 
-extension TupleView12: View {
+extension TupleView12: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView12" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -1136,7 +1160,9 @@ public struct TupleView13<
     }
 }
 
-extension TupleView13: View {
+extension TupleView13: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView13" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -1257,7 +1283,9 @@ public struct TupleView14<
     }
 }
 
-extension TupleView14: View {
+extension TupleView14: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView14" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -1383,7 +1411,9 @@ public struct TupleView15<
     }
 }
 
-extension TupleView15: View {
+extension TupleView15: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView15" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -1516,7 +1546,9 @@ public struct TupleView16<
     }
 }
 
-extension TupleView16: View {
+extension TupleView16: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView16" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -1654,7 +1686,9 @@ public struct TupleView17<
     }
 }
 
-extension TupleView17: View {
+extension TupleView17: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView17" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -1797,7 +1831,9 @@ public struct TupleView18<
     }
 }
 
-extension TupleView18: View {
+extension TupleView18: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView18" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -1945,7 +1981,9 @@ public struct TupleView19<
     }
 }
 
-extension TupleView19: View {
+extension TupleView19: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView19" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
@@ -2099,7 +2137,9 @@ public struct TupleView20<
     }
 }
 
-extension TupleView20: View {
+extension TupleView20: View, StaticViewGraphName {
+    static var viewGraphName: String { "TupleView20" }
+
     public typealias Content = EmptyView
     public var _asMenuItems: [MenuItem] {
         var result: [MenuItem] = []
