@@ -137,18 +137,21 @@ public enum LayoutSystem {
             var resultLength: Double = 0
             var resultWidth: Double = 0
             var results: [ViewLayoutResult] = []
+            var visibleChildrenCount = 0
             for child in children {
+                var childEnvironment = environment
+                if orientation == .vertical, environment.lazyStackViewportHeight != nil {
+                    let offset = resultLength + Double(visibleChildrenCount * spacing)
+                    if offset != 0 { childEnvironment.lazyStackViewportOffset += offset }
+                }
                 let result = child.computeLayout(
                     proposedSize: proposedSize,
-                    environment: environment
+                    environment: childEnvironment
                 )
                 resultLength += result.size[component: orientation]
                 resultWidth = max(resultWidth, result.size[component: perpendicularOrientation])
                 results.append(result)
-            }
-
-            let visibleChildrenCount = results.count { result in
-                result.participatesInStackLayouts
+                if result.participatesInStackLayouts { visibleChildrenCount += 1 }
             }
 
             let totalSpacing = Double(max(visibleChildrenCount - 1, 0) * spacing)
@@ -180,6 +183,9 @@ public enum LayoutSystem {
                 )
             )
 
+            if orientation == .vertical, environment.lazyStackViewportHeight != nil {
+                cache.viewportLayoutLengths = results.map(\.size.height)
+            }
             return ViewLayoutResult(
                 size: size,
                 childResults: results,
@@ -208,6 +214,9 @@ public enum LayoutSystem {
             ignoreHiddenChildrenEntirely: false
         )
 
+        if orientation == .vertical, environment.lazyStackViewportHeight != nil {
+            cache.viewportLayoutLengths = renderedChildren.map(\.size.height)
+        }
         var size = ViewSize.zero
         size[component: orientation] =
             renderedChildren.map(\.size[component: orientation]).reduce(0, +) + cache.totalSpacing
@@ -371,7 +380,8 @@ public enum LayoutSystem {
                 proposedPerpendicular: layout.size[component: perpendicularOrientation],
                 cache: cache,
                 environment: environment,
-                ignoreHiddenChildrenEntirely: true
+                ignoreHiddenChildrenEntirely: true,
+                previousLengths: cache.viewportLayoutLengths
             )
         }
 
@@ -416,7 +426,8 @@ public enum LayoutSystem {
         proposedPerpendicular: Double?,
         cache: StackLayoutCache,
         environment: EnvironmentValues,
-        ignoreHiddenChildrenEntirely: Bool
+        ignoreHiddenChildrenEntirely: Bool,
+        previousLengths: [Double]? = nil
     ) -> [ViewLayoutResult] {
         var renderedChildren = [ViewLayoutResult](
             repeating: .leafView(size: .zero),
@@ -425,6 +436,18 @@ public enum LayoutSystem {
 
         let orientation = environment.layoutOrientation
         let perpendicularOrientation = orientation.perpendicular
+        var childViewportOffsets: [Double] = []
+        if orientation == .vertical, environment.lazyStackViewportHeight != nil {
+            var offset = environment.lazyStackViewportOffset
+            for index in children.indices {
+                childViewportOffsets.append(offset)
+                if !cache.isHidden[index] {
+                    let estimate = previousLengths.flatMap { $0.indices.contains(index) ? $0[index] : nil }
+                        ?? cache.minimumLengths[index]
+                    offset += estimate + Double(environment.layoutSpacing)
+                }
+            }
+        }
         var spaceUsedAlongStackAxis = 0.0
         var reservedSpace = cache.totalReservedSpace
         for group in cache.priorityGroups {
@@ -477,9 +500,13 @@ public enum LayoutSystem {
                 )
                 proposedChildSize[component: perpendicularOrientation] = proposedPerpendicular
 
+                var childEnvironment = environment
+                if !childViewportOffsets.isEmpty, childViewportOffsets[index] != environment.lazyStackViewportOffset {
+                    childEnvironment.lazyStackViewportOffset = childViewportOffsets[index]
+                }
                 let childResult = child.computeLayout(
                     proposedSize: proposedChildSize,
-                    environment: environment
+                    environment: childEnvironment
                 )
 
                 renderedChildren[index] = childResult

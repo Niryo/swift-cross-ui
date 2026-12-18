@@ -21,6 +21,23 @@ extension GtkBackend: LazyStackViewportSupport {
             gtk_widget_get_height(scrolled) > 0
         else { return nil }
         var origin = graphene_point_t(x: 0, y: 0)
+        let scrollWindow = OpaquePointer(scrolled)
+        if let viewport = gtk_scrolled_window_get_child(scrollWindow),
+           g_type_check_instance_is_a(
+               UnsafeMutableRawPointer(viewport).assumingMemoryBound(to: GTypeInstance.self),
+               gtk_viewport_get_type()
+           ) != 0,
+           let content = gtk_viewport_get_child(OpaquePointer(viewport)),
+           let adjustment = gtk_scrolled_window_get_vadjustment(scrollWindow)
+        {
+            // The adjustment already contains the new position while GTK's
+            // transforms may still show the previous frame's scroll offset.
+            var inContent = graphene_point_t(x: 0, y: 0)
+            let height = gtk_adjustment_get_page_size(adjustment)
+            if height > 0, gtk_widget_compute_point(widget.widgetPointer, content, &origin, &inContent) != 0 {
+                return (offset: gtk_adjustment_get_value(adjustment) - Double(inContent.y), height: height)
+            }
+        }
         var inScrolled = graphene_point_t(x: 0, y: 0)
         guard gtk_widget_compute_point(widget.widgetPointer, scrolled, &origin, &inScrolled) != 0 else {
             return nil
@@ -28,7 +45,7 @@ extension GtkBackend: LazyStackViewportSupport {
         return (offset: Double(-inScrolled.y), height: Double(gtk_widget_get_height(scrolled)))
     }
 
-    public func observeScrolling(of widget: Widget, _ action: @escaping @MainActor () -> Void) -> Bool {
+    public func observeScrolling(of widget: Widget, _ action: @escaping @MainActor ((offset: Double, height: Double)) -> Void) -> Bool {
         guard let scrolled = enclosingScrolledWindow(of: widget) else { return false }
         // Run outside the adjustment signal: GTK may still be allocating its children.
         var scheduled = false
@@ -36,10 +53,10 @@ extension GtkBackend: LazyStackViewportSupport {
             MainActor.assumeIsolated {
                 guard let self, !scheduled else { return }
                 scheduled = true
-                self.runInMainThread { [weak widget] in
+                self.runInMainThread { [weak self, weak widget] in
                     scheduled = false
-                    guard widget != nil else { return }
-                    action()
+                    guard let self, let widget, let viewport = self.visibleRange(of: widget) else { return }
+                    action(viewport)
                 }
             }
         }) else { return false }

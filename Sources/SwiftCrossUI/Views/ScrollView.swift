@@ -50,6 +50,16 @@ public struct ScrollView<Content: View>: TypeSafeView, View {
         return backend.createScrollContainer(for: children.innerContainer.into())
     }
 
+    private static func hasAllocatedViewport<Backend: BaseAppBackend>(
+        around widget: Backend.Widget, backend: Backend
+    ) -> Bool {
+        func hasRange<B: LazyStackViewportSupport>(_ backend: B) -> Bool {
+            backend.visibleRange(of: widget as! B.LazyWidget) != nil
+        }
+        guard let backend = backend as? any LazyStackViewportSupport else { return false }
+        return hasRange(backend)
+    }
+
     func computeLayout<Backend: BaseAppBackend>(
         _ widget: Backend.Widget,
         children: ScrollViewChildren<Content>,
@@ -88,8 +98,19 @@ public struct ScrollView<Content: View>: TypeSafeView, View {
         // instead of a caching probe followed by a full second pass.
         let scrollBarsTakeNoSpace = backend.scrollBarWidth == 0
         var childEnvironment = environment
-        if axes.contains(.vertical), let height = proposedSize.height, height > 0 {
-            childEnvironment.lazyStackViewportHeight = height.isFinite ? height : (environment.lazyStackViewportHeight ?? 640)
+        if backend is any LazyStackViewportSupport, axes.contains(.vertical) {
+            let contentWidget: Backend.Widget = children.innerContainer.into()
+            if Self.hasAllocatedViewport(around: contentWidget, backend: backend) {
+                // Once GTK has allocated the viewport, the lazy stack can read it directly.
+                // Keep provisional offsets out of the environment used by warm layout caches.
+                if environment.lazyStackViewportHeight != nil {
+                    childEnvironment.lazyStackViewportHeight = nil
+                    childEnvironment.lazyStackViewportOffset = 0
+                }
+            } else if let height = proposedSize.height, height > 0 {
+                childEnvironment.lazyStackViewportHeight = height.isFinite ? height : (environment.lazyStackViewportHeight ?? 640)
+                childEnvironment.lazyStackViewportOffset = 0
+            }
         }
         let childResult = children.child.computeLayout(
             with: body,

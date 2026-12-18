@@ -2,6 +2,7 @@ import Foundation
 
 extension EnvironmentValues {
     @Entry var lazyStackViewportHeight: Double? = nil
+    @Entry var lazyStackViewportOffset: Double = 0
 }
 
 // Fork addition: a lazily materialized vertical stack.
@@ -29,7 +30,7 @@ public protocol LazyStackViewportSupport {
     func visibleRange(of widget: LazyWidget) -> (offset: Double, height: Double)?
     /// Calls `action` whenever the enclosing scroll view scrolls (at most one
     /// registration per widget).
-    func observeScrolling(of widget: LazyWidget, _ action: @escaping @MainActor () -> Void) -> Bool
+    func observeScrolling(of widget: LazyWidget, _ action: @escaping @MainActor ((offset: Double, height: Double)) -> Void) -> Bool
     func setRowVisible(_ widget: LazyWidget, _ visible: Bool)
     /// Keep native keyboard and accessibility traversal in data order.
     func orderRows(_ rows: [LazyWidget], in widget: LazyWidget)
@@ -120,11 +121,14 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
         } else if backend is any LazyStackViewportSupport,
                   let height = environment.lazyStackViewportHeight {
             // Before the first GTK allocation the enclosing scroll view knows its proposal.
-            visible = -margin...(height + margin)
+            let offset = environment.lazyStackViewportOffset
+            visible = (-offset - margin)...(height - offset + margin)
         } else {
             visible = -.infinity ... .infinity
         }
         let rowProposal = ProposedViewSize(proposedSize.width, nil)
+        let isViewportProbe = environment.allowLayoutCaching && environment.lazyStackViewportHeight != nil
+            && backend is any LazyStackViewportSupport
         if !environment.allowLayoutCaching, children.measuredWidth != rowProposal.width {
             children.heights.removeAll(keepingCapacity: true)
             children.widths.removeAll(keepingCapacity: true)
@@ -146,7 +150,10 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
         for (offset, element) in elements.enumerated() {
             let id = ids[offset]
             let height = children.heights[id] ?? estimate
-            if y + height >= visible.lowerBound && y <= visible.upperBound {
+            // Measuring an unmounted row during a probe would create its widgets even
+            // if the final viewport never asks for that row.
+            if y + height >= visible.lowerBound, y <= visible.upperBound,
+               !isViewportProbe || children.nodes[id] != nil {
                 let view = BodyTracking.track { content.child(element) }
                 let node: AnyViewGraphNode<Row>
                 if let existing = children.nodes[id] {
@@ -178,13 +185,8 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
             width = max(width, children.widths.values.max() ?? 0)
         }
 
-        // Re-layout this view when the enclosing scroll view scrolls (the
-        // node's resize hook re-runs its layout; clean rows are reused).
-        if !children.observingScroll {
-            let onResize = environment.onResize
-            children.observingScroll = Self.observeScrolling(of: widget, backend: backend) {
-                onResize(.zero)
-            }
+        if isViewportProbe, let proposedWidth = rowProposal.width, proposedWidth.isFinite {
+            width = max(width, proposedWidth)
         }
 
         return ViewLayoutResult(
@@ -224,9 +226,20 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
             }
             backend.setPosition(ofChildAt: index, in: widget, to: SIMD2(Int(x.rounded()), Int(row.y.rounded())))
         }
+        children.contentHeight = layout.size.height
+        children.viewportBuffer = min(margin / 2, 64)
+        if let first = children.placed.first, let last = children.placed.last,
+           let lastHeight = children.heights[last.id] {
+            children.mountedRange = first.y...(last.y + lastHeight)
+        } else {
+            children.mountedRange = nil
+        }
         if !children.observingScroll {
             let onResize = environment.onResize
-            children.observingScroll = Self.observeScrolling(of: widget, backend: backend) {
+            // Keep some overscan mounted while GTK is still applying the adjustment
+            // to the widgets' positions. Small moves within it still reuse the rows.
+            children.observingScroll = Self.observeScrolling(of: widget, backend: backend) { [weak children] viewport in
+                guard let children, children.needsRows(in: viewport) else { return }
                 onResize(.zero)
             }
         }
@@ -244,7 +257,7 @@ public struct LazyVStack<Items: RandomAccessCollection, ID: Hashable, Row: View>
     }
 
     private static func observeScrolling<Backend: BaseAppBackend>(
-        of widget: Backend.Widget, backend: Backend, _ action: @escaping @MainActor () -> Void
+        of widget: Backend.Widget, backend: Backend, _ action: @escaping @MainActor ((offset: Double, height: Double)) -> Void
     ) -> Bool {
         func observe<B: LazyStackViewportSupport>(_ backend: B) -> Bool {
             backend.observeScrolling(of: widget as! B.LazyWidget, action)
@@ -292,6 +305,17 @@ public final class LazyVStackChildren<ID: Hashable, Row: View>: ViewGraphNodeChi
     /// The rows placed by the last final layout.
     var placed: [(id: LazyStackRowKey<ID>, y: Double)] = []
     var observingScroll = false
+    var contentHeight = 0.0
+    var viewportBuffer = 0.0
+    var mountedRange: ClosedRange<Double>?
+
+    func needsRows(in viewport: (offset: Double, height: Double)) -> Bool {
+        let visibleStart = max(0, viewport.offset - viewportBuffer)
+        let visibleEnd = min(contentHeight, viewport.offset + viewport.height + viewportBuffer)
+        guard visibleStart < visibleEnd else { return false }
+        guard let mountedRange else { return true }
+        return visibleStart < mountedRange.lowerBound || visibleEnd > mountedRange.upperBound
+    }
 
     func reindex() {
         index = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })

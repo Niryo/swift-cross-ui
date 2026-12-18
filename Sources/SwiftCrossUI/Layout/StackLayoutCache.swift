@@ -19,6 +19,9 @@ struct StackLayoutCache {
     /// Whether to redistribute space on commit or not. `true` if and only if the
     /// stack was provided a proposed size with an unspecified perpendicular axis.
     let redistributeSpaceOnCommit: Bool
+    /// Measured child heights locate a nested lazy list when GTK has no allocation yet.
+    /// Reuse them if commit must measure the same stack again.
+    var viewportLayoutLengths: [Double]? = nil
 
     /// The initial value of the cache (just a dummy value, shouldn't ever be used).
     static let initial = StackLayoutCache(
