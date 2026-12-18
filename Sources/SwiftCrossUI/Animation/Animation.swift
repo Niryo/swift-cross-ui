@@ -183,10 +183,6 @@ public enum Animator {
         /// animation is often followed by an expensive layout and paint, which
         /// would otherwise eat the start of the curve.
         var start: Double?
-        /// Animation time; advances by at most `maxFrameStep` per frame so a
-        /// stalled frame delays the animation instead of skipping part of it.
-        var elapsed = 0.0
-        var lastFrame: Double?
         var animation: Animation
         var apply: (SIMD2<Double>) -> Void
     }
@@ -256,7 +252,6 @@ public enum Animator {
         scheduleFrames { step() }
     }
 
-    static let maxFrameStep = 1.0 / 30
     static let debug = ProcessInfo.processInfo.environment["PH_ANIM_DEBUG"] != nil
 
     private static func step() -> Bool {
@@ -267,12 +262,10 @@ public enum Animator {
             print("ANIM frame \(framesStepped) t=\(Int((time.truncatingRemainder(dividingBy: 1000)) * 1000)) tracks=\(tracks.count) h=\(sizes)")
         }
         for (key, var track) in tracks {
-            track.start = track.start ?? time
-            if let lastFrame = track.lastFrame {
-                track.elapsed += min(time - lastFrame, maxFrameStep)
-            }
-            track.lastFrame = time
-            let (fraction, finished) = track.animation.fraction(at: track.elapsed)
+            let start = track.start ?? time
+            track.start = start
+            // Frame delays must not extend the duration of a committed animation.
+            let (fraction, finished) = track.animation.fraction(at: time - start)
             track.current = finished ? track.to : track.from + (track.to - track.from) * fraction
             track.apply(track.current)
             if key.channel == .size, let observer = sizeObservers[key.object] {
