@@ -1,3 +1,6 @@
+#if os(Linux)
+    import CoreFoundation
+#endif
 import CGtk
 import Foundation
 import Gtk
@@ -53,19 +56,43 @@ extension GtkBackend: BackendFeatures.Core {
         }
     }
 
-    private static func mainRunLoopTicklingLoop(nextDelayMilliseconds: Int? = nil) {
-        Self.runInMainThread(afterMilliseconds: nextDelayMilliseconds ?? 50) {
-            // This performs one pass through the run loop
-            let nextDate = RunLoop.main.limitDate(forMode: .default)
+    #if os(Linux)
+        private static func mainRunLoopTicklingLoop(
+            nextDelayMilliseconds: Int = 5,
+            activeUntil: ContinuousClock.Instant = .now + .milliseconds(250)
+        ) {
+            Self.runInMainThread(afterMilliseconds: nextDelayMilliseconds) {
+                let mode = kCFRunLoopDefaultMode
+                let servicedSource = CFRunLoopRunInMode(mode, 0, true) == .handledSource
+                let now = ContinuousClock.now
+                let nextActiveUntil = servicedSource ? now + .milliseconds(150) : activeUntil
+                let maximumDelay = now < nextActiveUntil ? 5 : 50
 
-            // This isn't expected to be nil, but if it is we can just loop
-            // again quickly with the default delay.
-            let nextDelay = nextDate.map {
-                return max(min(Int($0.timeIntervalSinceNow * 1000), 50), 0)
+                // Honor Foundation's next timer even when there is no active queue source.
+                let nextFireDate = CFRunLoopGetNextTimerFireDate(CFRunLoopGetMain(), mode)
+                let delay = if nextFireDate > 0 {
+                    Int(max(0, min(Double(maximumDelay), (nextFireDate - CFAbsoluteTimeGetCurrent()) * 1000)))
+                } else {
+                    maximumDelay
+                }
+                Self.mainRunLoopTicklingLoop(nextDelayMilliseconds: delay, activeUntil: nextActiveUntil)
             }
-            mainRunLoopTicklingLoop(nextDelayMilliseconds: nextDelay)
         }
-    }
+    #else
+        private static func mainRunLoopTicklingLoop(nextDelayMilliseconds: Int? = nil) {
+            Self.runInMainThread(afterMilliseconds: nextDelayMilliseconds ?? 50) {
+                // This performs one pass through the run loop
+                let nextDate = RunLoop.main.limitDate(forMode: .default)
+
+                // This isn't expected to be nil, but if it is we can just loop
+                // again quickly with the default delay.
+                let nextDelay = nextDate.map {
+                    return max(min(Int($0.timeIntervalSinceNow * 1000), 50), 0)
+                }
+                mainRunLoopTicklingLoop(nextDelayMilliseconds: nextDelay)
+            }
+        }
+    #endif
 
     public func runInMainThread(action: @escaping @MainActor () -> Void) {
         let action = ThreadActionContext(action: action)
