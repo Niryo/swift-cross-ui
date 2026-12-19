@@ -18,10 +18,14 @@ final class GtkCustomButton: Gtk.Button {
         gtk_widget_add_css_class(widgetPointer, "customButton")
     }
 
+    // These selectors apply to every custom button on the default display.
+    // CSSProvider skips identical loads and refreshes on color scheme changes.
+    @MainActor private static let buttonStyles = CSSProvider()
+
     @MainActor
     func loadCSS(environment: EnvironmentValues) {
         let backgroundColor = GtkBackend.controlBackgroundColor(for: environment)
-        cssProvider.loadCss(from: """
+        Self.buttonStyles.loadCss(from: """
                 button.customButton {
                     min-width: 0px;
                     min-height: 0px;
